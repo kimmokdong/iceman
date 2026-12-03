@@ -1,0 +1,300 @@
+import * as T from "three";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+
+// 스타일별 색·선 기본값. 스타일을 바꾸면 이 값이 제어판에 덮어써진다.
+export const looks = {
+  base: { steps: 3, softness: 0.13, saturation: 1.12, light: 0.95, lightColor: "#fff0d5", shadow: "#7975ba", ink: "#2b2036", width: 0.034 },
+  // 동화책 시안: 흰 눈, 옅은 하늘색 그늘, 따뜻한 빛, 진한 갈색 외곽선
+  // 수채 동화: 부드러운 2단 명암, 옅은 보라 그늘, 종이처럼 밝은 빛, 세피아 선
+  4: { steps: 2, softness: 0.3, saturation: 1.05, light: 1.16, lightColor: "#fff3dc", shadow: "#c3bfe8", ink: "#5d4b55", width: 0.022 },
+  1: { steps: 3, softness: 0.07, saturation: 1.3, light: 1.08, lightColor: "#fff1d6", shadow: "#a9b2e6", ink: "#3a2630", width: 0.03 },
+};
+export const settings = {
+  style: 4,
+  ...looks[4],
+  rim: 0.22,
+  ao: 0.32,
+  baked: 0.28,
+  matcap: 0.1,
+  outline: true,
+  emission: 1,
+  bloom: 0.58,
+  snow: 340,
+  resolution: 1,
+  fov: 44,
+  lod: true,
+  range: 16,
+  shade: 1,
+};
+export const uni = Object.fromEntries(
+  Object.entries({
+    mode: 4,
+    bands: 3,
+    soft: 0.13,
+    sat: 1,
+    rim: 0.22,
+    ao: 0.32,
+    baked: 0.28,
+    matcap: 0.1,
+    lux: 1,
+    lamp: new T.Color(),
+    shadow: new T.Color(),
+    ink: new T.Color(),
+    width: 0.023,
+    glow: 1,
+    clock: 0,
+    gesture: 0,
+    ceremony: 1,
+    village: 1, // 별빛 광장 전용 바닥 무늬·가로등 빛 웅덩이. 다른 장에서는 0
+    // 색 되찾기 격자(paintgame.js가 채운다). 기본값은 1칸짜리 "모두 칠해짐"이라 게임 밖에서는 평소처럼 보인다.
+    paint: Object.assign(new T.Data3DTexture(new Uint8Array([255]), 1, 1, 1), { format: T.RedFormat, needsUpdate: true }),
+    paintMin: new T.Vector3(-1, -1, -1),
+    paintSize: new T.Vector3(2, 2, 2),
+    farFill: 1,
+  }).map(([k, value]) => [k, { value }]),
+);
+const vertex = `
+attribute vec2 bake; varying vec2 vBake; varying vec3 vColor,vN,vP; varying float vDepth;
+uniform float width,clock,gesture,mode;
+ #ifdef FIGURE
+ attribute float arm,ink;
+ #endif 
+void main(){
+ bool book=mode==1.||mode==4.;
+ vBake=bake; vec3 p=position;
+ #ifdef FIGURE
+ if(arm!=0.){vec2 pivot=vec2(arm*.36,.56);float a=arm*gesture*(.62+.42*sin(clock*6.));float co=cos(a),si=sin(a);p.xy=pivot+mat2(co,si,-si,co)*(p.xy-pivot);}
+ #endif
+ #if defined(INK)
+ if(!book) p+=normal*width;
+ #endif
+ vec4 w=vec4(p,1.); vec3 n=normal;
+ #ifdef USE_INSTANCING
+ w=instanceMatrix*w; n=mat3(instanceMatrix)*n;
+ #endif
+ w=modelMatrix*w; vN=normalize(mat3(modelMatrix)*n);
+ #ifdef INK
+ // 동화책: 멀리 있어도 선이 사라지지 않게 거리에 비례해 월드 공간에서 두께를 준다.
+ #ifdef FIGURE
+ if(book) w.xyz+=vN*width*clamp(length(cameraPosition-w.xyz)*.035,.55,1.3);
+ #else
+ if(book) w.xyz+=vN*width*clamp(length(cameraPosition-w.xyz)*.075,.8,3.2);
+ #endif
+ #endif
+ vP=w.xyz; vColor=color;
+ vec4 view=viewMatrix*w; vDepth=-view.z; gl_Position=projectionMatrix*view;
+ #if defined(INK) && defined(FIGURE)
+ if(ink<.5) gl_Position=vec4(0.,0.,2.,1.); // 작은 부품의 외곽선은 화면 밖으로 버린다
+ #endif
+}`;
+const fragment = `
+varying vec3 vColor,vN,vP; varying float vDepth;
+varying vec2 vBake; uniform float baked,matcap; uniform float mode,bands,soft,sat,rim,ao,lux,glow,ceremony,clock,village;
+uniform vec3 shadow,ink,lamp;
+ #ifndef FIGURE
+uniform sampler3D paint; uniform vec3 paintMin,paintSize; uniform float farFill;
+ #ifdef SPIRIT
+ uniform float awake;
+ #endif
+ #endif
+float hsh(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hsh(i),hsh(i+vec2(1,0)),f.x),mix(hsh(i+vec2(0,1)),hsh(i+1.),f.x),f.y);}
+void main(){
+ bool book=mode==1.||mode==4.;
+ vec3 n=normalize(vN),c=vColor;
+ float d=dot(n,normalize(vec3(-.48,.91,.36)))*.5+.5;
+ float stages=max(2.,bands+(book?1.:0.));
+ float a=d*(stages-1.);
+ if(mode==4.) a+=(vn(vP.xz*1.3+vP.y*1.1)-.5)*.6; // 수채: 그늘 경계를 붓으로 칠한 듯 흔들리게
+ float edge=mode==2.?.019:soft+.012;
+ float ramp=(floor(a)+smoothstep(.52-edge,.52+edge,fract(a)))/(stages-1.);
+ if(mode==4.) ramp=smoothstep(.15,.95,a/(stages-1.)); // 수채: 칸 나눔 없이 부드럽게 번진 그늘
+ #ifdef FIGURE
+ if(mode==3.) ramp=floor(d*2.99)/2.;
+ #endif
+ if(mode==0.) {n=normalize(cross(dFdx(vP),dFdy(vP)));ramp=.25+.75*max(0.,dot(n,normalize(vec3(-.48,.91,.36))));}
+ c*=mix(mode==0.?vec3(.56):shadow+vec3(.034),lamp*lux+.035,ramp);
+ if(mode==3.){c=mix(c,c*vec3(.95,.91,1.12)+vec3(.015,.011,.028),.52);}
+ if(mode==2.)c=mix(vec3(dot(c,vec3(.21,.72,.07))),c,1.24)*mix(.88,1.05,step(.55,d));
+ if(mode!=0.){
+ float grain=sin(vP.x*3.1+sin(vP.z*2.)+vP.y*4.);
+ c*=1.+grain*(mode==2.?.009:.034);
+ // 동화책: 종이 섬유처럼 잘게 얼룩진 질감
+ if(book)c*=.975+.05*fract(sin(dot(floor(vP*22.),vec3(12.9898,78.233,37.719)))*43758.5453);
+ c*=1.-ao*max(0.,-n.y);
+ c*=mix(1.,vBake.x,ao)*mix(1.,vBake.y,baked);
+ vec3 vn=normalize(mat3(viewMatrix)*n);
+ if(mode!=4.) c+=vec3(.86,.69,.49)*matcap*pow(max(0.,dot(vn,normalize(vec3(-.36,.58,.72)))),12.);
+ if(mode!=4.) c+=vec3(.15,.17,.29)*rim*pow(1.-max(dot(n,normalize(cameraPosition-vP)),0.),3.);
+ }
+ float pool=exp(-.047*dot(vP.xz,vP.xz))+exp(-.22*dot(vP.xz-vec2(-8.1,4.9),vP.xz-vec2(-8.1,4.9)))+exp(-.22*dot(vP.xz-vec2(9.,1.9),vP.xz-vec2(9.,1.9)));
+ #ifndef FIGURE
+ if(village>.5 && vP.y<.38 && n.y>.996 && dot(vP.xz,vP.xz)<225.){
+ vec2 pavement=vP.xz*vec2(.76,1.04);pavement.x+=.5*mod(floor(pavement.y),2.);
+ vec2 cell=floor(pavement);vec2 tile=fract(pavement);tile=min(tile,1.-tile);
+ float seam=smoothstep(.006,.035,min(tile.x,tile.y));
+ float stone=fract(sin(dot(cell,vec2(17.13,47.77)))*4183.);
+ c*=mix(.65,.89+stone*.17,seam);
+ }
+ if(village>.5 && mode==4.&&n.y>.9&&vP.y<.4){
+ float k=floor(atan(vP.x,vP.z)/.448799+.5);
+ if(k<-6.) k=7.; // 각도 -π 근처는 뒤쪽 가로등(k=7)과 같은 자리
+ if(k==0.) k=sign(vP.x)+(vP.x==0.?1.:0.);
+ // 광장 둘레 가로등 13개 + 트리 앞 큰 등 두 개(±6.8, 10.5). 등불(LIGHT)과 같은 순서로 점등식 때 켜진다.
+ vec2 ring=15.8*vec2(sin(k*.448799),cos(k*.448799)),big=vec2(sign(vP.x)*6.8,10.5);
+ float lr=length(vP.xz-ring),lb=length(vP.xz-big);
+ vec2 lp=lr<lb?ring:big;
+ float ld=min(lr,lb)+(vn(vP.xz*1.4)-.5)*1.4;
+ float on=smoothstep(.57+.14*sin(lp.x*.5),.68+.14*sin(lp.x*.5),ceremony);
+ c=mix(min(c,vec3(1.)),vec3(1.,.7,.3),(1.-smoothstep(.7,3.4,ld))*.82*on); // 바닥은 이미 1을 넘게 밝아 곱하면 잘려서 흰색이 된다: 색을 섞는다
+ }
+ c*=book?mix(vec3(.93,.95,1.04),vec3(1.22,1.,.78),min(1.,pool*.8)):mix(vec3(.71,.66,.96),vec3(1.24,.95,.71),min(1.,pool*.86));
+ #endif
+ if(mode==4.){
+ // 수채: 물체에 붙은 물감 농도 얼룩과 따뜻한·차가운 물감 섞임. 선·번짐·종이 결은 watercolor.js 후처리가 맡는다.
+ float wash=vn(vP.xz*.35+vP.y*.5)*.55+vn(vP.xz*1.4-vP.y*1.1)*.3+vn(vP.xz*4.-vP.y*3.)*.15;
+ c*=.76+.44*wash;
+ c*=mix(vec3(1.05,.98,.93),vec3(.93,.98,1.07),vn(vP.xz*.18-vP.y*.25)); // 따뜻한 물감과 차가운 물감이 섞인 자리
+ }
+ // 동화책: 눈·돌처럼 무채색인 면은 그대로 두고 빨강·초록 같은 색만 채도를 올린다.
+ float chroma=max(vColor.r,max(vColor.g,vColor.b))-min(vColor.r,min(vColor.g,vColor.b));
+ c=mix(vec3(dot(c,vec3(.2126,.7152,.0722))),c,book?mix(1.,sat,smoothstep(.06,.25,chroma)):sat);
+ c*=mix(.43,1.,ceremony);
+ #ifdef LIGHT
+ float delay=length(vP.xz)>6.?.57+.14*sin(vP.x*.5):vP.y*.046;
+ float lit=smoothstep(delay,delay+.11,ceremony);
+ c=mix(vColor*.095,vColor*(1.+glow*.42)*vec3(1.12,.82,.69),lit);
+ #endif
+ #ifndef FIGURE
+ if(mode==4.){
+ // 색 되찾기: 아직 색을 못 찾은 곳은 연필 스케치로 그린다. paint 격자 값(0~1)이 되찾은 정도. 눈사람(FIGURE)은 늘 색이 있다.
+ vec3 g=(vP-paintMin)/paintSize;
+ float f=all(greaterThanEqual(g,vec3(0.)))&&all(lessThanEqual(g,vec3(1.)))?texture(paint,g).r:farFill;
+ #ifdef SPIRIT
+ f=max(f,awake); // 깨어난 정령은 움직여도 색이 그대로(spirits.js)
+ #endif
+ // 격자(0.5m) 모양이 드러나지 않게 큰 얼룩 + 잔 번짐 두 겹 잡음으로 경계를 흔든다.
+ float edgeN=vn(vP.xz*1.3+vP.y*1.1)*.6+vn(vP.zx*4.3-vP.y*3.1+7.)*.4;
+ float wet=smoothstep(.4,.6,f+(edgeN-.5)*.55);
+ float l=dot(vColor,vec3(.3,.59,.11));
+ vec3 sk=mix(vec3(.64,.63,.71),vec3(.97,.95,.91),ramp)*(.82+.22*l);
+ sk*=1.-.1*step(.5,fract((gl_FragCoord.x-gl_FragCoord.y)*.15))*(1.-smoothstep(.25,.6,ramp)); // 그늘에만 연필 빗금
+ sk*=mix(.43,1.,ceremony);
+ // 번진 가장자리는 안료가 고여 진한 테두리로 남는다(수채화의 마른 테두리). 테두리 안쪽은 종이 결 얼룩.
+ float rim=smoothstep(.0,.25,wet)*(1.-smoothstep(.35,.8,wet));
+ c=mix(sk,c*(1.-.06*(vn(vP.xz*6.+vP.y*5.)-.5)),wet)*(1.-.3*rim);
+ }
+ #endif
+ #ifdef INK
+ c=mix(ink,vColor,book?.06:mode==2.?.008:.066);
+ #endif
+ if(mode==4.) c=mix(c,vec3(.6,.58,.8),smoothstep(30.,100.,vDepth)*.55); else c=book?mix(c,vec3(.16,.22,.45),smoothstep(38.,105.,vDepth)*.6):mix(c,vec3(.090,.096,.235),smoothstep(32.,98.,vDepth)*.76);
+ gl_FragColor=vec4(c,1.);
+ #include <colorspace_fragment>
+}`;
+export function material(flags = {}) {
+  return new T.ShaderMaterial({
+    vertexColors: true,
+    uniforms: uni,
+    defines: flags,
+    vertexShader: vertex,
+    fragmentShader: fragment,
+    side: flags.INK ? T.BackSide : T.FrontSide,
+  });
+}
+export function syncArt() {
+  let s = settings,
+    u = uni;
+  for (let [k, v] of Object.entries({
+    mode: s.style,
+    bands: s.steps,
+    soft: s.softness,
+    sat: s.saturation,
+    rim: s.rim,
+    ao: s.ao,
+    baked: s.baked,
+    matcap: s.matcap,
+    lux: s.light,
+    width: s.width * (s.style === 2 ? 1.65 : 1),
+    glow: s.emission,
+  }))
+    u[k].value = v;
+  for (let [k, v] of [
+    ["shadow", s.shadow],
+    ["lamp", s.lightColor],
+    ["ink", s.ink],
+  ])
+    u[k].value.set(v);
+}
+export const shape = {
+  ball: new T.SphereGeometry(1, 18, 12),
+  low: new T.SphereGeometry(1, 11, 7),
+  box: new T.BoxGeometry(),
+  cone: new T.ConeGeometry(1, 1, 22),
+  pole: new T.CylinderGeometry(1, 1, 1, 18),
+  disc: new T.CylinderGeometry(1, 1, 1, 64),
+  ring: new T.TorusGeometry(1, 0.16, 10, 28),
+  gem: new T.IcosahedronGeometry(1, 0),
+};
+const dummy = new T.Object3D();
+export function part(
+  list,
+  geo,
+  color,
+  x,
+  y,
+  z,
+  sx = 1,
+  sy = sx,
+  sz = sx,
+  rx = 0,
+  ry = 0,
+  rz = 0,
+) {
+  dummy.position.set(x, y, z);
+  dummy.scale.set(sx, sy, sz);
+  dummy.rotation.set(rx, ry, rz);
+  dummy.updateMatrix();
+  let g = geo.index ? geo.toNonIndexed() : geo.clone();
+  g.applyMatrix4(dummy.matrix);
+  let source = g.getAttribute("color"),
+    bake = new Float32Array(g.attributes.position.count * 2).fill(1);
+  if (source)
+    for (let i = 0; i < source.count; i++) {
+      bake[i * 2] = source.getX(i);
+      bake[i * 2 + 1] = source.getY(i);
+    }
+  for (let key of Object.keys(g.attributes))
+    if (!["normal", "position"].includes(key)) g.deleteAttribute(key);
+  g.setAttribute("bake", new T.BufferAttribute(bake, 2));
+  let tint = color?.isColor ? color : new T.Color(color),
+    colors = new Float32Array(g.attributes.position.count * 3);
+  for (let i = 0; i < colors.length; i += 3) tint.toArray(colors, i);
+  g.setAttribute("color", new T.BufferAttribute(colors, 3));
+  list.push(g);
+}
+export function merge(list) {
+  let g = mergeGeometries(list);
+  list.forEach((item) => item.dispose());
+  return g;
+}
+export function rng(seed) {
+  return () =>
+    ((seed = (Math.imul(1664525, seed) + 1013904223) | 0) >>> 0) / 4294967296;
+}
+export function star() {
+  let path = new T.Shape();
+  for (let i = 0; i < 10; i++) {
+    let a = Math.PI / 2 + (i * Math.PI) / 5,
+      r = i % 2 ? 0.45 : 1;
+    path[i ? "lineTo" : "moveTo"](Math.cos(a) * r, Math.sin(a) * r);
+  }
+  path.closePath();
+  return new T.ExtrudeGeometry(path, {
+    depth: 0.26,
+    bevelEnabled: true,
+    bevelSegments: 1,
+    bevelSize: 0.07,
+    bevelThickness: 0.06,
+  });
+}

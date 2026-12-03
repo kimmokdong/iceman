@@ -1,0 +1,524 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  color: #fffaf0;
+  background: #989cba;
+  font:
+    14px "Malgun Gothic",
+    sans-serif;
+}
+#world,
+canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+#world {
+  background: linear-gradient(
+    #34486e 0%,
+    #9290b3 35%,
+    #ebc8bb 67%,
+    #dee0eb 90%
+  );
+}
+header,
+footer,
+nav,
+.caption {
+  position: fixed;
+  z-index: 2;
+}
+header {
+  top: 0;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 20px 3.5%;
+  background: linear-gradient(#21304575, transparent);
+}
+header b {
+  font:
+    600 18px Georgia,
+    serif;
+  letter-spacing: 0.17em;
+}
+header small {
+  display: block;
+  font-size: 11px;
+  letter-spacing: 0.24em;
+  margin-top: 3px;
+}
+.crest {
+  display: grid;
+  place-items: center;
+  width: 43px;
+  height: 43px;
+  border: 1px solid #f7dcb9;
+  border-radius: 50%;
+  font-size: 29px;
+  color: #ffe3a8;
+}
+button,
+select,
+input {
+  font: inherit;
+}
+button,
+select {
+  cursor: pointer;
+}
+button {
+  border: 1px solid #ffffff38;
+  background: #243d43d9;
+  color: #fff9ea;
+  border-radius: 10px;
+  padding: 10px 14px;
+  font-weight: 600;
+}
+button:hover,
+button:focus-visible {
+  background: #416463;
+}
+header button {
+  margin-left: auto;
+  background: #fff7e9ed;
+  color: #334c4d;
+  border-radius: 25px;
+}
+header button:hover {
+  background: white;
+}
+.caption {
+  bottom: 122px;
+  left: 4%;
+  pointer-events: none;
+  text-shadow: 0 2px 16px #152b3e;
+}
+.caption > span {
+  font-size: 12px;
+  letter-spacing: 0.22em;
+}
+.rule {
+  height: 2px;
+  width: 27px;
+  background: #ffdfa0;
+  display: inline-block;
+  vertical-align: middle;
+  margin-right: 10px;
+}
+.caption h1 {
+  font: 700 clamp(32px, 4.4vw, 65px) serif;
+  letter-spacing: -0.07em;
+  line-height: 1.1;
+  margin: 9px 0;
+}
+.caption p {
+  margin: 0;
+  font-size: 13px;
+}
+body:before {
+  content: "";
+  position: fixed;
+  z-index: 1;
+  inset: 58% 0 0;
+  background: linear-gradient(transparent, #1c334c77);
+  pointer-events: none;
+}
+nav {
+  bottom: 51px;
+  left: 4%;
+  display: flex;
+  gap: 7px;
+}
+nav button {
+  border-radius: 22px;
+}
+#festival {
+  background: #f7d99b;
+  color: #413d35;
+}
+footer {
+  bottom: 0;
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 4%;
+  font-size: 11px;
+  color: #f4f0e7;
+  background: #263c4455;
+}
+aside {
+  position: fixed;
+  z-index: 5;
+  right: 18px;
+  top: 80px;
+  bottom: 46px;
+  width: min(340px, 94vw);
+  overflow: auto;
+  background: #fffaf0f7;
+  color: #2c4144;
+  border-radius: 18px;
+  padding: 18px;
+  box-shadow: 0 16px 50px #28374c3d;
+}
+.panelHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.panelHead button {
+  background: transparent;
+  color: #314348;
+  font-size: 22px;
+  padding: 3px 9px;
+}
+h2 {
+  margin: 0;
+  font: 700 22px serif;
+}
+h3,
+summary {
+  margin: 13px 0 8px;
+  font-weight: 700;
+  font-size: 14px;
+}
+summary {
+  cursor: pointer;
+}
+aside section,
+details {
+  border-top: 1px solid #d9d7c9;
+  margin-top: 12px;
+}
+.grid,
+.counts {
+  display: grid;
+  gap: 5px;
+  grid-template-columns: 1fr 1fr;
+}
+.counts {
+  grid-template-columns: repeat(4, 1fr);
+}
+aside button {
+  border-radius: 7px;
+  background: #ebe8dc;
+  color: #405553;
+  padding: 7px;
+  font-size: 12px;
+}
+aside button.active,
+aside button:hover {
+  background: #315e58;
+  color: white;
+}
+label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 9px 0;
+  font-size: 12px;
+}
+select {
+  border: 1px solid #cbcec1;
+  border-radius: 5px;
+  background: white;
+  padding: 4px;
+  color: #294642;
+  max-width: 60%;
+}
+input {
+  max-width: 48%;
+  accent-color: #407564;
+}
+pre {
+  font: 12px/1.7 monospace;
+  white-space: pre-wrap;
+}
+#countdown {
+  position: fixed;
+  top: 26%;
+  width: 100%;
+  text-align: center;
+  pointer-events: none;
+  font: 80px Georgia;
+  color: #fff0b8;
+  text-shadow: 0 2px 20px #7e584b;
+}
+#book {
+  position: fixed;
+  inset: 0;
+  z-index: 6;
+  background: radial-gradient(#7c736b, #233942);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  perspective: 1000px;
+  pointer-events: none;
+}
+#book[hidden],
+aside[hidden] {
+  display: none;
+}
+#book div {
+  background: linear-gradient(100deg, #ede0bb, #fff2d1 85%, #c4a883);
+  color: #42655e;
+  border: 6px double #bc9d60;
+  width: min(32vw, 340px);
+  height: 45vh;
+  display: grid;
+  place-content: center;
+  text-align: center;
+  font: bold clamp(18px, 3.3vw, 48px) Georgia;
+  letter-spacing: 0.08em;
+}
+#book small {
+  font: 14px serif;
+  margin-top: 16px;
+}
+#book div:first-child {
+  transform-origin: right;
+  animation: open 1.5s ease-out;
+}
+#book div + div {
+  font-size: 78px;
+  background: linear-gradient(90deg, #c8ad86, #fff0cf 15%, #e4cfab);
+}
+#book #pageArt {
+  background-size: cover;
+  background-position: center;
+  border-left: 0;
+  color: white;
+  text-shadow: 0 2px 6px #55483b;
+  align-content: end;
+  padding: 24px;
+  font: 700 22px serif;
+}
+@keyframes open {
+  from {
+    transform: rotateY(165deg);
+  }
+  to {
+    transform: rotateY(0);
+  }
+}
+@media (max-width: 620px) {
+  header {
+    padding: 12px;
+  }
+  .caption {
+    bottom: 148px;
+  }
+  nav {
+    bottom: 50px;
+    flex-wrap: wrap;
+    max-width: 92%;
+  }
+  nav button {
+    font-size: 12px;
+    padding: 8px;
+  }
+  footer span {
+    display: none;
+  }
+  aside {
+    top: 66px;
+  }
+  header b {
+    font-size: 14px;
+  }
+}
+
+
+/* 색 되찾기 화면 표시 */
+/* 그림 조각 진행 표시: 숫자 대신 장 그림이 물든다. */
+#pageCard { position: absolute; top: 14px; left: 50%; width: 224px; height: 136px; transform: translateX(-50%); border-radius: 12px;
+  background: #f7f2e8; box-shadow: 0 6px 18px rgba(60, 44, 70, 0.22); }
+#pageCard canvas { position: absolute; inset: 6px; width: 212px; height: 124px; border-radius: 8px; }
+#pageCard svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+#pageCard path { fill: none; stroke: #e0b23e; stroke-width: 3.5; filter: drop-shadow(0 0 3px rgba(240, 200, 90, 0.7)); }
+#pageCard span { position: absolute; left: 50%; bottom: -13px; transform: translateX(-50%); padding: 2px 12px; border-radius: 99px;
+  background: rgba(251, 246, 236, 0.95); color: #5a4a62; font-size: 12px; letter-spacing: 0.08em; white-space: nowrap; }
+#pageCard.sip { animation: sip 0.5s ease-out; }
+#pageCard.glow { animation: glow 1.6s ease-out; }
+@keyframes sip { 40% { transform: translateX(-50%) scale(1.05); } }
+@keyframes glow { 30% { box-shadow: 0 0 0 4px #fff3c4, 0 0 36px 10px rgba(255, 214, 120, 0.85); } }
+.lightDrop { position: fixed; left: -9px; top: -9px; width: 18px; height: 18px; border-radius: 50%; pointer-events: none; z-index: 4;
+  background: radial-gradient(circle, #fffbe8 0 30%, #ffd77a 55%, rgba(255, 200, 90, 0) 72%); transition: transform 0.9s cubic-bezier(0.5, 0, 0.75, 0.4); }
+
+/* 터치 조작(UI·UX 설계 3장, 5-6): 크기는 1366×768 기준 × --hud */
+.touchHint { display: none; }
+body.touchMode .keyHint { display: none; }
+body.touchMode .touchHint { display: inline; }
+body.touchMode, body.touchMode canvas { touch-action: none; overscroll-behavior: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+#touchUi { position: fixed; inset: 0; pointer-events: none; z-index: 4; --hud: 1; }
+#stick { position: absolute; width: calc(144px * var(--hud)); height: calc(144px * var(--hud)); margin: calc(-72px * var(--hud)) 0 0 calc(-72px * var(--hud));
+  border-radius: 50%; background: rgba(251, 246, 236, 0.22); border: 2px solid rgba(255, 255, 255, 0.75); box-shadow: 0 2px 10px rgba(60, 50, 80, 0.18); }
+#stick i { position: absolute; left: 50%; top: 50%; width: max(56px, calc(64px * var(--hud))); height: max(56px, calc(64px * var(--hud)));
+  margin: calc(max(56px, calc(64px * var(--hud))) / -2); border-radius: 50%; background: rgba(251, 246, 236, 0.92); box-shadow: 0 2px 8px rgba(60, 50, 80, 0.3); }
+/* 누르는 영역 128, 보이는 원 112 */
+#fireBtn { position: absolute; width: calc(128px * var(--hud)); height: calc(128px * var(--hud)); margin: calc(-64px * var(--hud)) 0 0 calc(-64px * var(--hud));
+  padding: 0; border: 0; background: none; pointer-events: auto; touch-action: none; -webkit-tap-highlight-color: transparent; }
+#fireBtn::before { content: ""; position: absolute; inset: calc(8px * var(--hud)); border-radius: 50%; background: rgba(251, 246, 236, 0.9);
+  border: 3px solid #e2b55a; box-shadow: 0 3px 12px rgba(60, 50, 80, 0.3); transition: transform 0.08s; }
+#fireBtn svg { position: relative; width: 46%; height: 46%; }
+#fireBtn.on::before { transform: scale(0.92); background: #fff3cf; }
+#fireBtn[hidden] { display: none; }
+#touchTest { position: fixed; left: 12px; top: 128px; z-index: 6; padding: 8px 10px; border-radius: 12px; background: rgba(40, 34, 52, 0.78); color: #fff; font-size: 13px; }
+#touchTest p { margin: 4px 0; display: flex; gap: 6px; align-items: center; }
+#touchTest button { min-width: 44px; min-height: 36px; border: 0; border-radius: 8px; background: #fbf6ec; color: #3b3145; font: inherit; }
+#touchTest button.on { background: #e2b55a; font-weight: 700; }
+
+/* 진행 띠(UI·UX 설계 4-2, 후보 A): 520×60, 오른쪽 끝 별 */
+#progressStrip { position: absolute; top: 14px; left: 50%; width: 532px; height: 72px; transform: translateX(-50%); border-radius: 12px;
+  background: #f7f2e8; box-shadow: 0 6px 18px rgba(60, 44, 70, 0.22); }
+#progressStrip canvas { position: absolute; left: 6px; top: 6px; width: 520px; height: 60px; border-radius: 8px; }
+#progressStrip .star { position: absolute; right: 10px; top: 12px; width: 48px; height: 48px; }
+#progressStrip .star path { fill: none; stroke: #8d8696; stroke-width: 1.6; stroke-linejoin: round; }
+#progressStrip .star.near path { stroke: #e0b23e; animation: twinkle 1s ease-in-out infinite; }
+#progressStrip .star.full path { fill: #ffd56b; stroke: #e0a82e; filter: drop-shadow(0 0 6px rgba(255, 214, 110, 0.9)); }
+@keyframes twinkle { 50% { fill: rgba(255, 220, 120, 0.55); } }
+#progressStrip span { position: absolute; left: 50%; bottom: -13px; transform: translateX(-50%); padding: 2px 12px; border-radius: 99px;
+  background: rgba(251, 246, 236, 0.95); color: #5a4a62; font-size: 12px; letter-spacing: 0.08em; white-space: nowrap; }
+#progressStrip.sip { animation: sip 0.5s ease-out; }
+#progressStrip.glow { animation: glow 1.6s ease-out; }
+/* 색을 빼앗겨 조각이 바랠 때: 띠가 잠깐 흔들리며 회색빛 */
+#progressStrip.drop { animation: drop 0.6s ease-out; }
+@keyframes drop { 0%, 100% { transform: translateX(-50%); filter: none; } 25% { transform: translateX(calc(-50% - 4px)); filter: grayscale(.6); } 60% { transform: translateX(calc(-50% + 3px)); } }
+#progressStrip[hidden], #pageCard[hidden] { display: none; }
+
+/* HUD(UI·UX 설계 2·4·6장). 상태(data-state)마다 보일 요소를 정한다. 1366×768 기준 */
+#hud { position: fixed; inset: 0; pointer-events: none; z-index: 3; font-family: inherit; color: #3f3348; }
+#hud .banner { position: absolute; left: 16px; top: 16px; max-width: 400px; /* 설계 440px은 1366 화면에서 진행 띠(520)와 겹쳐 줄였다 */ display: flex; align-items: center; gap: 12px; padding: 10px 18px 14px 12px;
+  background: #fbf6ec; border-radius: 6px 6px 14px 10px; box-shadow: 0 6px 16px rgba(60, 44, 70, 0.2);
+  clip-path: polygon(0 0, 100% 0, 100% 86%, 92% 100%, 80% 90%, 62% 100%, 45% 91%, 28% 100%, 12% 92%, 0 100%); transition: all 0.4s; }
+#hud .banner .book { width: 28px; height: 28px; flex: none; border-radius: 4px; background: linear-gradient(90deg, #c98a4b 0 48%, #8a5a3c 48% 52%, #c98a4b 52%); transition: all 0.4s; }
+#hud .banner b { display: block; font-size: 0; font-weight: 700; transition: font-size 0.4s; }
+#hud .banner span { display: block; font-size: 16px; }
+#hud .banner.big { padding: 16px 26px 20px 16px; }
+#hud .banner.big .book { width: 52px; height: 52px; }
+#hud .banner.big b { font-size: 20px; margin-bottom: 4px; white-space: nowrap; }
+#hud .banner.big span { font-size: 18px; }
+#hud .people { position: absolute; right: 84px; top: 20px; height: 40px; padding: 0 14px; display: flex; align-items: center; gap: 6px; border-radius: 20px;
+  background: rgba(251, 246, 236, 0.9); font-size: 18px; }
+#hud .people i { width: 18px; height: 24px; background: radial-gradient(circle at 50% 30%, #fff 0 5px, transparent 6px), radial-gradient(circle at 50% 72%, #fff 0 8px, transparent 9px);
+  filter: drop-shadow(0 0 1px #6b5d75); }
+/* 조준점 4상태(UI 4-4): 색만이 아니라 모양도 다르게 */
+#hud .crosshair { position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; margin: -22px 0 0 -22px; }
+#hud .crosshair::before { content: ""; position: absolute; left: 50%; top: 50%; border-radius: 50%; transform: translate(-50%, -50%); }
+#hud .crosshair i { position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px; border-radius: 50%; }
+#hud .crosshair.restore::before { width: 36px; height: 36px; border: 2px solid #fff; box-shadow: 0 0 0 1px rgba(60, 46, 70, 0.6), inset 0 0 0 1px rgba(60, 46, 70, 0.5); }
+#hud .crosshair.restore i { background: #fff; box-shadow: 0 0 0 1px rgba(60, 46, 70, 0.6); }
+#hud .crosshair.monster::before { width: 40px; height: 40px; border: 3px solid #ff9a3c; }
+#hud .crosshair.monster i { width: 44px; height: 44px; margin: -22px; border-radius: 0; background:
+  linear-gradient(#ff9a3c, #ff9a3c) 50% 0 / 3px 7px no-repeat, linear-gradient(#ff9a3c, #ff9a3c) 50% 100% / 3px 7px no-repeat,
+  linear-gradient(#ff9a3c, #ff9a3c) 0 50% / 7px 3px no-repeat, linear-gradient(#ff9a3c, #ff9a3c) 100% 50% / 7px 3px no-repeat; }
+#hud .crosshair.done::before { width: 28px; height: 28px; border: 2px solid rgba(255, 255, 255, 0.4); }
+#hud .crosshair.far::before { width: 36px; height: 36px; border: 2px dashed #9a9a9a; }
+#hud .crosshair.hit::before { animation: aimHit 0.15s ease-out; }
+@keyframes aimHit { 50% { transform: translate(-50%, -50%) scale(1.25); } }
+/* 요정 말풍선(UI 4-7) */
+#hud .fairy { position: absolute; left: 50%; bottom: 104px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; max-width: 520px; }
+/* 요정 얼굴(UI 4-7): 물방울 몸 64px, 표정 넷(눈은 ::before, 입은 ::after) */
+#hud .fairy i { position: relative; width: 64px; height: 64px; flex: none; border-radius: 50% 50% 46% 46%; background: radial-gradient(circle at 38% 34%, #ffffff 0 14%, #d9f1ff 40%, #9fd3f0 70%, rgba(159, 211, 240, 0.25) 74%, transparent 76%); animation: bob 2s ease-in-out infinite; }
+#hud .fairy i::before { content: ""; position: absolute; left: 20px; top: 26px; width: 6px; height: 8px; border-radius: 50%; background: #3a3148; box-shadow: 18px 0 0 #3a3148; }
+#hud .fairy i::after { content: ""; position: absolute; left: 25px; top: 38px; width: 14px; height: 7px; border: 2.5px solid #3a3148; border-top: 0; border-radius: 0 0 12px 12px; }
+#hud .fairy i[data-face="surprise"]::after { left: 28px; width: 8px; height: 8px; border: 2.5px solid #3a3148; border-radius: 50%; }
+#hud .fairy i[data-face="worry"]::after { top: 41px; border: 2.5px solid #3a3148; border-bottom: 0; border-radius: 12px 12px 0 0; }
+#hud .fairy i[data-face="worry"]::before { height: 6px; top: 27px; }
+#hud .fairy i[data-face="cheer"]::before { height: 4px; top: 28px; border-radius: 6px 6px 0 0; }
+#hud .fairy i[data-face="cheer"]::after { width: 16px; left: 24px; height: 9px; background: #e9788a; }
+#hud .fairy p { margin: 0; padding: 12px 20px; border-radius: 18px; background: rgba(251, 246, 236, 0.95); box-shadow: 0 4px 14px rgba(60, 44, 70, 0.2); font-size: 20px; white-space: nowrap; }
+#hud .fairy p small { display: block; margin-top: 3px; font-size: 16px; color: #6b5d73; }
+#hud .fairy p small[hidden] { display: none; }
+#hud .fairy[hidden] { display: none; }
+@keyframes bob { 50% { transform: translateY(-4px); } }
+/* 물감병(UI 4-3) */
+#hud .bottle { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; padding: 6px 16px 6px 10px;
+  border-radius: 20px; background: rgba(251, 246, 236, 0.82); }
+#hud .bottle svg { width: 48px; height: 64px; overflow: visible; }
+#hud .bottle .level { transition: y 0.25s; }
+#hud .bottle .glass { fill: rgba(255, 255, 255, 0.25); stroke: #6b5d75; stroke-width: 2; }
+#hud .bottle .cork { fill: #b98a5a; }
+#hud .bottle b { font-size: 20px; min-width: 2ch; }
+#hud .bottle em { position: absolute; right: -4px; top: -10px; font-style: normal; font-weight: 700; color: #3c9b5a; }
+#hud .bottle em.rise { animation: rise 0.6s ease-out forwards; }
+@keyframes rise { from { transform: translateY(6px); opacity: 1; } to { transform: translateY(-18px); opacity: 0; } }
+#hud .bottle.low .glass { stroke: #ff9a3c; }
+#hud .bottle.low .level { animation: blink 1s ease-in-out infinite; }
+@keyframes blink { 50% { opacity: 0.45; } }
+#hud .bottle.empty b { color: #9a93a3; }
+#hud .bottle.shake { animation: shake 0.3s; }
+#hud .bottle.slosh svg { animation: slosh 0.25s; }
+@keyframes shake { 25% { transform: translateX(calc(-50% - 5px)); } 75% { transform: translateX(calc(-50% + 5px)); } }
+@keyframes slosh { 50% { transform: rotate(-6deg); } }
+#hud .veil { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(40, 32, 52, 0.55); color: #fff; font-size: 32px; pointer-events: auto; }
+#hud .veil[hidden] { display: none; }
+/* 상태마다 보이는 것(UI 6장 표). 대기·컷신·엔딩은 게임 HUD를 숨긴다 */
+#hud:is([data-state="wait"], [data-state="cutscene"], [data-state="ending"]) > :not(.veil):not(.people),
+#hud[data-state="cutscene"] .people, #hud[data-state="ending"] .people { display: none; }
+#hud[data-state="boss"] .progressSlot, #hud:is([data-state="lighting"], [data-state="festival"]) :is(.banner, .progressSlot, .bottle, .people) { display: none; }
+#hud.away :is(.bottle, .crosshair) { display: none; }
+#hud .crosshair[hidden] { display: none; }
+/* 설정 톱니와 설정 창(UI 4-5) */
+#hud .gear { position: absolute; right: 16px; top: 12px; width: 56px; height: 56px; padding: 0; border: 0; border-radius: 50%; pointer-events: auto; cursor: pointer;
+  background: rgba(251, 246, 236, 0.9) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%236b5d75' d='M19.4 13a7.5 7.5 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-1.7-1L15 3.5h-4l-.4 2.5a7 7 0 0 0-1.7 1l-2.4-1-2 3.4L6.6 11a7.5 7.5 0 0 0 0 2l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 1.7 1l.3 2.5h4l.4-2.5a7 7 0 0 0 1.7-1l2.4 1 2-3.4zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z' transform='translate(-1 0)'/%3E%3C/svg%3E") center / 28px no-repeat; }
+#hud .settings { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 380px; padding: 20px 24px; border-radius: 18px; pointer-events: auto;
+  background: #fbf6ec; box-shadow: 0 12px 40px rgba(40, 30, 50, 0.35); display: grid; gap: 14px; z-index: 2; }
+#hud .settings[hidden] { display: none; }
+#hud .settings h2 { margin: 0; font-size: 20px; }
+#hud .settings label { display: grid; grid-template-columns: 1fr; gap: 6px; margin: 0; font-size: 15px; }
+#hud .settings input, #hud .settings select { width: 100%; max-width: none; min-height: 36px; margin: 0; font: inherit; accent-color: #b98a2e; }
+#hud .settings select { padding: 0 8px; border: 1px solid #cdbfa8; border-radius: 10px; background: #fff; }
+#hud .settings .resume { min-height: 52px; border: 0; border-radius: 14px; background: #e2b55a; color: #3b3145; font-family: inherit; font-size: 18px; font-weight: 700; cursor: pointer; }
+#hud[data-state="ending"] .gear, #hud[data-state="cutscene"] .gear { display: none; }
+#hud .people { right: 84px; }
+/* 전역 button:hover가 톱니 그림과 계속하기 색을 덮지 않게 */
+#hud .gear:hover, #hud .gear:focus-visible { background-color: #fff; }
+#hud .settings .resume:hover, #hud .settings .resume:focus-visible { background: #ecc46d; }
+/* 별빛 광장(머리띠가 있는 화면)에서는 톱니·인원을 머리띠 아래로 내린다 */
+header ~ #hud .gear { top: 84px; }
+header ~ #hud .people { top: 92px; }
+/* 대기(방에서 선생님 시작 전): 둘러볼 수 있게 화면을 덮지 않고 위에 글만 띄운다 */
+#hud .veil.wait { display: none; inset: auto 0 auto 0; top: 18%; background: none; pointer-events: none; font-size: 30px; font-weight: 700; text-shadow: 0 2px 10px rgba(40, 30, 50, 0.7); }
+#hud[data-state="wait"] .veil.wait { display: grid; }
+/* 다른 학생 이름표(가까운 친구만) */
+#peerNames { position: fixed; inset: 0; pointer-events: none; z-index: 1; }
+#peerNames span { position: absolute; left: 0; top: 0; padding: 2px 8px; border-radius: 8px; background: rgba(251, 246, 236, 0.85); color: #3b3145; font-size: 14px; font-weight: 700; white-space: nowrap; }
+#peerNames span[hidden] { display: none; }
+/* 남은 곳 화살표(UI 4-9): 56px 금색, 어두운 테두리, 숨쉬듯 커졌다 작아짐. 위치·방향은 guide.js가 transform으로 */
+#hud .edgeArrow { position: absolute; left: 0; top: 0; width: 56px; height: 56px; }
+#hud .edgeArrow::before { content: ""; position: absolute; inset: 0; background: #ffc83d;
+  clip-path: polygon(50% 0, 100% 62%, 68% 62%, 68% 100%, 32% 100%, 32% 62%, 0 62%);
+  filter: drop-shadow(0 0 0 #3f3348); animation: arrowBreathe 1.6s ease-in-out infinite; }
+#hud .edgeArrow::after { content: ""; position: absolute; inset: -3px; z-index: -1; background: #3f3348;
+  clip-path: polygon(50% 0, 100% 62%, 68% 62%, 68% 100%, 32% 100%, 32% 62%, 0 62%); animation: arrowBreathe 1.6s ease-in-out infinite; }
+@keyframes arrowBreathe { 50% { transform: scale(1.14); } }
+/* 장 전환(PRD 13장): 내레이션 자막(두 줄 이하), 동화책 삽화 쪽과 책장 넘김 */
+#cutSub { position: fixed; left: 50%; bottom: 9vh; transform: translateX(-50%); z-index: 6; max-width: 80vw; padding: 12px 26px;
+  background: rgba(40, 30, 52, 0.62); color: #fffaf0; border-radius: 14px; font-size: 24px; line-height: 1.45; text-align: center;
+  white-space: pre-line; pointer-events: none; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.4); }
+#storyBook { position: fixed; inset: 0; z-index: 5; background: rgba(60, 46, 70, 0.35); pointer-events: none; perspective: 1800px; }
+#storyBook .storyPage { position: absolute; inset: 7vh 9vw; padding: 2.2vh; background: #f6efe1; border-radius: 3px 8px 8px 3px;
+  box-shadow: 0 18px 40px rgba(40, 28, 50, 0.4), inset 0 0 0 1px #e2d6bf; transform-origin: left center; backface-visibility: hidden; }
+#storyBook .snap { animation: pageIn 1.4s ease-out both; transition: transform 1.8s ease-in-out; }
+#storyBook .snap.instant { animation: none; }
+/* 다음 장이 다 지어지면 책장 속으로 들어가며 삽화가 걷힌다(PRD 13장 9) */
+#storyBook.enter { animation: bookEnter 1.5s ease-in forwards; }
+@keyframes bookEnter { to { opacity: 0; transform: scale(1.6); } }
+#storyBook .snap.turn { transform: rotateY(-178deg); }
+#storyBook .snap img { width: 100%; height: 100%; object-fit: cover; border-radius: 2px; filter: saturate(1.15) contrast(1.05) sepia(0.12);
+  box-shadow: inset 0 0 40px rgba(120, 90, 60, 0.35); }
+#storyBook .next { display: grid; place-content: center; gap: 14px; text-align: center; color: #6d6672;
+  background: repeating-linear-gradient(-8deg, #f3eee6 0 7px, #ece6dc 7px 8px), #f3eee6; }
+#storyBook .next b { font-size: 40px; font-weight: 700; letter-spacing: 0.04em; color: #57505c; }
+#storyBook .next small { font-size: 20px; }
+@keyframes pageIn { from { opacity: 0; transform: scale(1.08); } }
+/* 컷신·엔딩에는 터치 조이스틱과 발사 버튼도 숨긴다 */
+body:has(#hud:is([data-state="cutscene"], [data-state="ending"])) #touchUi { display: none; }

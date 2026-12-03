@@ -1,0 +1,182 @@
+// HUD 상태 기계와 기본 HUD(시스템 설계 6-1, UI·UX 설계 4·6장).
+// 상태는 값 하나(root의 data-state)이고 CSS가 상태마다 보일 요소를 정한다. 겹침(일시정지, 얼어붙음)은 따로 쌓는다.
+// 상태: wait 대기, cutscene 컷신, play 플레이, boss 보스전, lighting 점등식, festival 축제, ending 엔딩
+const BOTTLE =
+  '<svg viewBox="0 0 48 64" aria-hidden="true"><defs><clipPath id="bottleIn"><path d="M17 4h14v10c8 3 13 10 13 20 0 14-9 26-20 26S4 48 4 34c0-10 5-17 13-20z"/></clipPath>' +
+  '<linearGradient id="paintLayers" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#5b8fd6"/><stop offset=".35" stop-color="#7fc17a"/><stop offset=".65" stop-color="#f2c94c"/><stop offset="1" stop-color="#ee7b8c"/></linearGradient></defs>' +
+  '<g clip-path="url(#bottleIn)"><rect class="level" x="0" y="64" width="48" height="64" fill="url(#paintLayers)"/></g>' +
+  '<path class="glass" d="M17 4h14v10c8 3 13 10 13 20 0 14-9 26-20 26S4 48 4 34c0-10 5-17 13-20z"/><rect class="cork" x="15" y="0" width="18" height="6" rx="2"/></svg>';
+
+// onSettings({ mouse, touch, quality }): 설정이 바뀔 때, onContinue(): 「계속하기」를 누를 때(PC는 여기서 다시 붓을 든다)
+// 설정은 이 기기에 저장해 다음에 열어도 그대로다. defaults는 저장된 값이 없을 때(크롬북 터치패드는 감도 1.3).
+const SAVED = "iceman.settings",
+  RANK = { tutorial: 0, goal: 1, guide: 1, ammo: 2, hint: 2, praise: 3 },
+  GAP = { ammo: 15, guide: 20, praise: 10 };
+export function createHud({ title, goal, max = 30, defaults = {}, onSettings, onContinue }) {
+  const root = document.createElement("div");
+  root.id = "hud";
+  root.dataset.state = "play";
+  root.innerHTML =
+    (title ? `<div class="banner big"><i class="book"></i><div><b>${title}</b><span>★ ${goal}</span></div></div>` : "") +
+    '<div class="progressSlot"></div>' +
+    '<div class="people" aria-label="접속 인원"><i></i><b>1</b></div>' +
+    '<div class="crosshair far" aria-hidden="true"><i></i></div>' +
+    '<div class="fairy" hidden><i data-face="joy"></i><p><span></span><small hidden></small></p></div>' +
+    `<div class="bottle" aria-label="물감">${BOTTLE}<b>0</b><em hidden></em></div>` +
+    '<button class="gear" type="button" aria-label="설정"></button>' +
+    '<div class="settings" role="dialog" aria-label="설정" hidden><h2>설정</h2>' +
+    '<label>둘러보기 빠르기 (마우스·터치패드)<input name="mouse" type="range" min="0.5" max="2" step="0.1" value="1"></label>' +
+    '<label>둘러보기 빠르기 (손가락)<input name="touch" type="range" min="0.5" max="2" step="0.1" value="1"></label>' +
+    '<label>화면 품질<select name="quality"><option value="auto">자동</option><option value="low">낮게</option></select></label>' +
+    '<button class="resume" type="button">계속하기</button></div>' +
+    '<div class="veil pause" hidden>선생님을 봐 주세요</div>' +
+    '<div class="veil wait">선생님이 시작하면 함께 출발해요</div>';
+  document.body.append(root);
+  const $ = (s) => root.querySelector(s),
+    banner = $(".banner"),
+    cross = $(".crosshair"),
+    fairy = $(".fairy"),
+    bottle = $(".bottle"),
+    level = $(".bottle .level"),
+    count = $(".bottle b"),
+    plus = $(".bottle em");
+  let bannerT = 5,
+    fairyT = 0,
+    talk = null, // 지금 말풍선 {text, kind, rank}
+    line = [], // 기다리는 말(2개까지)
+    said = new Map(), // 문장 → 마지막으로 한 때
+    kindAt = new Map(), // 종류 → 마지막으로 한 때
+    aimState = "far",
+    clock = 0;
+  // 설정 창(UI 4-5): 열린 동안 내 눈사람만 멈춘다. 게임은 계속된다.
+  const panel = $(".settings"),
+    read = () => ({ mouse: +panel.querySelector("[name=mouse]").value, touch: +panel.querySelector("[name=touch]").value, quality: panel.querySelector("[name=quality]").value });
+  let saved = {};
+  try {
+    saved = JSON.parse(localStorage.getItem(SAVED)) || {};
+  } catch {}
+  for (let [k, v] of Object.entries({ mouse: 1, touch: 1, quality: "auto", ...defaults, ...saved })) {
+    let field = panel.querySelector(`[name=${k}]`);
+    if (field) field.value = v;
+  }
+  panel.addEventListener("input", () => {
+    try {
+      localStorage.setItem(SAVED, JSON.stringify(read()));
+    } catch {}
+    onSettings?.(read());
+  });
+  const close = () => {
+    panel.hidden = true;
+    onContinue?.();
+  };
+  panel.querySelector(".resume").addEventListener("click", close);
+  $(".gear").addEventListener("click", () => (panel.hidden = !panel.hidden));
+  function show(item) {
+    talk = item;
+    fairy.querySelector("span").textContent = item.text;
+    let small = fairy.querySelector("small");
+    small.textContent = item.sub;
+    small.hidden = !item.sub;
+    fairy.querySelector("i").dataset.face = item.face;
+    fairy.hidden = false;
+    fairyT = item.secs;
+  }
+  const pulse = (el, name) => {
+    el.classList.remove(name);
+    void el.offsetWidth;
+    el.classList.add(name);
+  };
+
+  return {
+    root,
+    progressSlot: $(".progressSlot"),
+    openSettings: () => (panel.hidden = false),
+    closeSettings: () => (panel.hidden = true),
+    settingsOpen: () => !panel.hidden,
+    settings: read,
+    remove: () => root.remove(),
+    state(s) {
+      if (s === undefined) return root.dataset.state;
+      root.dataset.state = s;
+    },
+    pause(v) {
+      $(".veil.pause").hidden = !v;
+      root.classList.toggle("paused", v);
+    },
+    // 장 배너를 다시 크게(목표가 바뀔 때)
+    goal(text) {
+      if (!banner) return;
+      banner.querySelector("span").textContent = "★ " + text;
+      banner.classList.add("big");
+      bannerT = 5;
+    },
+    people(n) {
+      $(".people b").textContent = n;
+    },
+    // 조준점 4상태(UI 4-4): restore 복원 가능, monster 몬스터, done 이미 복원됨, far 사거리 밖
+    aim(state) {
+      if (state === aimState) return;
+      cross.classList.replace(aimState, state);
+      aimState = state;
+    },
+    aimVisible(v) {
+      cross.hidden = !v;
+    },
+    hit: () => pulse(cross, "hit"),
+    // 물감병: 수위 = 물감 / 최대, 숫자는 지금 물감만(「18/30」으로 쓰지 않는다)
+    ammo(n, gained = 0) {
+      count.textContent = n;
+      level.setAttribute("y", 64 - (64 * n) / max);
+      bottle.classList.toggle("low", n > 0 && n <= 5);
+      bottle.classList.toggle("empty", n === 0);
+      if (gained > 0) {
+        plus.textContent = "+" + gained;
+        plus.hidden = false;
+        pulse(plus, "rise");
+      }
+    },
+    shake: () => pulse(bottle, "shake"),
+    slosh: () => pulse(bottle, "slosh"),
+    // 요정 말풍선(UI 4-7). kind: tutorial 조작 익히기 > goal·guide 장 목표·남은 곳 > ammo 물감 부족·hint 조작 도움 > praise 칭찬.
+    // 한 번에 하나, 기다리는 줄 2개(넘치면 낮은 것을 버림). 같은 문장은 30초, 물감 부족 15초·남은 곳 20초·칭찬(같은 종류) 10초 안에 다시 하지 않는다.
+    // 컷신·일시정지·점등식에는 나오지 않는다. face: joy 기쁨, surprise 놀람, worry 걱정, cheer 응원. sub: 기기별 작은 줄(UI 8장)
+    // still: 줄에서 기다리다 나올 때 아직 맞는 말인지(예: 이미 붓을 들었으면 「붓을 들어요」는 버린다). 칭찬은 3초, 나머지는 8초 넘게 기다리면 버린다.
+    say(text, { kind = "hint", face = "joy", sub = "", secs, still, now } = {}) {
+      if (typeof arguments[1] === "number") secs = arguments[1]; // 옛 부름: say(글, 초)
+      let rank = RANK[kind] ?? 2;
+      if (clock - (said.get(text) ?? -99) < 30) return false;
+      if (GAP[kind] && !now && clock - (kindAt.get(kind) ?? -99) < GAP[kind]) return false;
+      let item = { text, kind, rank, face, sub, secs: secs ?? (text.length > 16 ? 4 : 3), still, until: clock + (kind === "praise" ? 3 : 8) };
+      if (talk?.text === text || line.some((l) => l.text === text)) return false;
+      if (kind === "tutorial") line = line.filter((l) => l.kind !== "tutorial"); // 새 단계 안내가 지난 단계 안내를 밀어낸다
+      said.set(text, clock);
+      kindAt.set(kind, clock);
+      if (!talk) show(item);
+      else if (kind === "tutorial" && talk.kind === "tutorial") show(item);
+      else if (now && talk.kind === "tutorial") show(item); // 단계를 마친 칭찬: 지난 단계 안내는 끝났으니 버린다
+      else if (rank < talk.rank) line.unshift(talk), show(item); // 더 급한 말은 바로(끊긴 말은 줄 맨 앞)
+      else line.push(item);
+      line.sort((a, b) => a.rank - b.rank);
+      line.length = Math.min(line.length, 2);
+      return true;
+    },
+    quiet() {
+      talk = null;
+      line = [];
+      fairy.hidden = true;
+    },
+    tick(dt) {
+      clock += dt;
+      if (banner && bannerT > 0 && (bannerT -= dt) <= 0) banner.classList.remove("big");
+      let mute = root.classList.contains("paused") || ["cutscene", "lighting", "ending"].includes(root.dataset.state);
+      if (mute) return void (fairy.hidden = true);
+      if (talk) fairy.hidden = false;
+      if (talk && (fairyT -= dt) <= 0) {
+        talk = null;
+        fairy.hidden = true;
+        line = line.filter((l) => l.until > clock && (!l.still || l.still()));
+        if (line.length) show(line.shift());
+      }
+    },
+  };
+}

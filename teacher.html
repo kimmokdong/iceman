@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" href="data:," />
+    <title>선생님 화면 · 우리가 되찾은 크리스마스</title>
+    <link rel="stylesheet" href="./lobby.css" />
+  </head>
+  <body class="teacher">
+    <main id="create" class="card" hidden>
+      <h1>우리가 되찾은 크리스마스</h1>
+      <p class="sub">선생님 방 만들기</p>
+      <label>교사 비밀번호<input name="pass" type="password" autocomplete="off" /></label>
+      <label>학급 이름<input name="cls" maxlength="20" placeholder="예: 4학년 2반" /></label>
+      <label>명단 <small>한 줄에 한 명, 30명까지. 이름이나 별명</small><textarea name="names" rows="10" placeholder="김하늘&#10;이바다&#10;…"></textarea></label>
+      <p class="count"></p>
+      <p class="error" role="alert"></p>
+      <button class="big" name="make" type="button">방 만들기</button>
+    </main>
+    <main id="room" hidden>
+      <header class="bar"><b class="title"></b><span class="online"></span><button name="close" type="button">방 닫기</button></header>
+      <section class="wait">
+        <p>교실 화면을 보고 방 번호를 넣어요</p>
+        <div class="code" aria-label="방 번호"></div>
+      </section>
+      <section class="play">
+        <div class="progress"></div>
+        <div class="zones"></div>
+        <div class="lost"></div>
+      </section>
+      <section class="cut">
+        <div class="cutTitle">장 전환 중이에요. 자막을 읽어 주세요.</div>
+        <p class="narration" aria-live="polite"></p>
+      </section>
+      <ul class="roster" aria-label="입장 현황"></ul>
+      <footer class="buttons">
+        <button class="big" name="lock" type="button">입장 잠금</button>
+        <button class="big" name="start" type="button">시작</button>
+        <button class="big" name="pause" type="button">일시정지</button>
+        <button class="big" name="fill" type="button">남은 곳 채우기</button>
+        <button class="big" name="next" type="button">다음 장으로</button>
+        <button class="big" name="skip" type="button">컷신 건너뛰기</button>
+      </footer>
+    </main>
+    <p id="netState" class="netState" hidden>서버와 다시 연결하는 중…</p>
+    <script type="module" src="./teacher.js"></script>
+  </body>
+</html>

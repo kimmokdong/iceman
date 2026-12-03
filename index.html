@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <link rel="icon" href="data:," />
+    <title>WHITE CHRISTMAS · 별빛 광장</title>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <main id="world" aria-label="크리스마스 3차원 마을"></main>
+    <header>
+      <span class="crest">✴</span>
+      <div><b>WHITE CHRISTMAS</b><small>별빛 광장</small></div>
+      <button id="panelToggle" aria-expanded="false">☷　연구 제어판</button>
+    </header>
+    <section class="caption">
+      <span class="rule"></span><span>겨울 동화 마을</span>
+      <h1>별빛 광장</h1>
+      <p id="caption">눈사람들이 트리 아래에 모이고 있어요.</p>
+    </section>
+    <div id="countdown" aria-live="polite"></div>
+    <div id="book" hidden>
+      <div>✴<br />WHITE<br />CHRISTMAS<small>겨울 동화 마을</small></div>
+      <div id="pageArt"><span>별빛 광장</span></div>
+    </div>
+    <nav>
+      <button id="bookBtn">▤　동화책 열기</button
+      ><button id="gather">♬　모두 모이기</button
+      ><button id="festival">✴　트리 점등식</button
+      ><button id="cameraBtn">⌖　산책하기</button>
+    </nav>
+    <footer>
+      <span>드래그로 회전 · 휠로 확대 · WASD 이동</span
+      ><output id="quick">광장 준비 중</output>
+    </footer>
+    <aside hidden id="panel">
+      <div class="panelHead">
+        <h2>그래픽 연구실</h2>
+        <button aria-label="제어판 닫기" id="close">×</button>
+      </div>
+      <section>
+        <h3>그림체 비교</h3>
+        <div id="styles" class="grid"></div>
+      </section>
+      <section>
+        <h3>눈사람 군중</h3>
+        <div id="counts" class="counts"></div>
+        <div id="populationControls"></div>
+      </section>
+      <details>
+        <summary>캐릭터 꾸미기</summary>
+        <div id="avatar"></div>
+      </details>
+      <details>
+        <summary>렌더링 설정</summary>
+        <div id="rendering"></div>
+      </details>
+      <details open>
+        <summary>성능 측정</summary>
+        <pre id="stats"></pre>
+        <button id="record">30초 측정 · JSON 저장</button>
+      </details>
+    </aside>
+    <script type="module" src="/main.js"></script>
+  </body>
+</html>

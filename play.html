@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1, viewport-fit=cover" />
+    <link rel="icon" href="data:," />
+    <title>우리가 되찾은 크리스마스</title>
+    <link rel="stylesheet" href="/style.css" />
+    <link rel="stylesheet" href="/lobby.css" />
+  </head>
+  <body data-page="play">
+    <main id="world" aria-label="함께 색을 되찾는 동화 속 세계"></main>
+    <div id="entry">
+      <section class="card" data-step="code">
+        <h1>우리가 되찾은 크리스마스</h1>
+        <label>교실 화면의 방 번호를 넣어요<input class="codeIn" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" /></label>
+        <p class="error" role="alert"></p>
+        <button class="big go" type="button">들어가기</button>
+      </section>
+      <section class="card" data-step="names" hidden>
+        <h1>내 이름을 골라요</h1>
+        <p class="sub cls"></p>
+        <ul class="names"></ul>
+        <p class="error" role="alert"></p>
+      </section>
+      <section class="card" data-step="look" hidden>
+        <h1>눈사람을 꾸며요</h1>
+        <div class="look"><canvas width="440" height="520"></canvas><div class="rows"></div></div>
+        <button class="big done" type="button">다 꾸몄어요!</button>
+      </section>
+      <section class="card" data-step="wait" hidden>
+        <h1>들어가는 중…</h1>
+      </section>
+    </div>
+    <p id="netState" class="netState" hidden>서버와 다시 연결하는 중…</p>
+    <script type="module" src="/entry.js"></script>
+  </body>
+</html>

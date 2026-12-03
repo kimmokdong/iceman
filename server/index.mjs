@@ -1,0 +1,253 @@
+// 게임 서버(시스템 설계 9장): npm run server  (PORT 기본 5179). 힙 상한 128MB: 방 6개 × 30명에서 살아 있는 힙은 30~45MB, 상한이 없으면 GC가 늦어 힙이 110MB, 전체가 240MB까지 부푼다(공유 Lightsail 2GB)
+// - 개발: Vite(5178)가 화면을 주고, 브라우저는 ws://<호스트>:5179/ws로 붙는다.
+// - 배포: dist/(vite build 결과)를 같은 포트에서 주고 /ws로 붙는다.
+// 개인정보(설계 10장): 명단은 메모리에만 둔다. 로그에는 방 코드와 숫자만 남기고 이름은 남기지 않는다.
+import http from "node:http";
+import { readFileSync, existsSync, statSync, createReadStream } from "node:fs";
+import { extname, join, normalize, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+import { scryptSync, timingSafeEqual, randomInt } from "node:crypto";
+import { WebSocketServer } from "ws";
+import { parseBake } from "../paintcore.js";
+import * as P from "../protocol.js";
+import { Room } from "./room.mjs";
+
+const PORT = +(process.env.PORT || 5179),
+  ROOT = fileURLToPath(new URL("..", import.meta.url)),
+  DIST = join(ROOT, "dist"),
+  L = P.LIMITS;
+
+// ── 구운 격자: 서버와 브라우저가 같은 파일. 장마다 하나(없는 장은 그 앞 장에서 끝난다) ──
+const bakes = {};
+for (let n = 1; existsSync(join(ROOT, `public/chapters/ch${n}.bake.bin`)); n++) {
+  let raw = readFileSync(join(ROOT, `public/chapters/ch${n}.bake.bin`));
+  bakes[n] = parseBake(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.length));
+}
+
+// ── 교사 비밀번호(설계 10장): server/secret.json(소스에 넣지 않음)에 scrypt 해시. node server/setpass.mjs 로 만든다.
+// 파일이 없으면 개발용으로만 "dev"를 받고, 배포(NODE_ENV=production)에서는 방을 만들 수 없다.
+const secretFile = join(ROOT, "server/secret.json"),
+  secret = existsSync(secretFile) ? JSON.parse(readFileSync(secretFile, "utf8")) : null;
+if (!secret) console.warn(process.env.NODE_ENV === "production" ? "secret.json이 없어 방을 만들 수 없습니다." : "secret.json이 없어 개발용 교사 비밀번호 dev를 씁니다.");
+function passOk(pass) {
+  if (typeof pass !== "string" || pass.length > 100) return false;
+  if (!secret) return process.env.NODE_ENV !== "production" && pass === "dev";
+  let a = scryptSync(pass, Buffer.from(secret.salt, "hex"), 32),
+    b = Buffer.from(secret.hash, "hex");
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+// 잇달아 5번 틀리면 그 주소는 1분 기다린다.
+const fails = new Map();
+const waitFor = (ip) => {
+  let f = fails.get(ip);
+  return f && f.count >= 5 && Date.now() < f.until ? Math.ceil((f.until - Date.now()) / 1000) : 0;
+};
+// 없는 방 번호: 한 주소에서 1분에 60번까지(한 반이 같은 학교 주소로 나오므로 넉넉히). 번호를 훑어 명단을 모으는 것을 막는다.
+const misses = new Map();
+const missed = (ip) => {
+  let m = misses.get(ip);
+  if (!m || Date.now() > m.until) misses.set(ip, (m = { count: 0, until: Date.now() + 60000 }));
+  return ++m.count > 60;
+};
+const tooMany = (ip) => (misses.get(ip)?.count ?? 0) > 60 && Date.now() < misses.get(ip).until;
+setInterval(() => {
+  let now = Date.now();
+  for (let [ip, f] of fails) if (now > f.until + 600000) fails.delete(ip);
+  for (let [ip, m] of misses) if (now > m.until) misses.delete(ip);
+}, 60000).unref();
+// 프록시(같은 기계의 Caddy) 뒤에서는 모든 연결이 127.0.0.1이므로 프록시가 붙인 주소를 쓴다.
+const clientIp = (req) => {
+  let ip = req.socket.remoteAddress ?? "";
+  if (/^(::1|127\.|::ffff:127\.)/.test(ip)) ip = String(req.headers["x-forwarded-for"] ?? ip).split(",").pop().trim();
+  return ip;
+};
+
+// ── 방 목록 ──
+const rooms = new Map();
+function newCode() {
+  for (;;) {
+    let c = String(randomInt(1000, 10000));
+    if (!rooms.has(c)) return c;
+  }
+}
+const removeRoom = (room) => {
+  room.close();
+  if (rooms.get(room.code) !== room) return; // 이미 지운 방(같은 번호가 새 방에 갔을 수 있다)
+  rooms.delete(room.code);
+  console.log(`방 ${room.code} 지움 (남은 방 ${rooms.size})`);
+};
+// 글자만: 줄바꿈·제어 문자를 빼고 앞뒤 공백을 지우고 길이를 자른다(화면에는 textContent로만 넣는다).
+const clean = (s) =>
+  (typeof s === "string" ? s : "")
+    .replace(/[\u0000-\u001f\u007f]/g, "")
+    .trim()
+    .slice(0, L.name);
+
+// ── 연결 ──
+function onConnection(ws, req) {
+  const ip = clientIp(req),
+    me = { room: null, seat: null, teacher: false, count: 0, second: 0 };
+  ws.binaryType = "arraybuffer";
+  ws.on("message", (data, isBinary) => {
+    // 빈도 상한: 초당 60개 넘게 보내면 그 초의 나머지는 버린다(위치 10 + 발사 5 + 여유)
+    let sec = Math.floor(Date.now() / 1000);
+    if (sec !== me.second) (me.second = sec), (me.count = 0);
+    if (++me.count > 60) return;
+    let room = me.room;
+    if (room) room.stats.in += data.byteLength ?? data.length;
+    if (isBinary) {
+      if (me.seat && room && new Uint8Array(data)[0] === P.MOVE) room.move(me.seat, P.decodeMove(data));
+      return;
+    }
+    let m;
+    try {
+      m = JSON.parse(data.toString());
+    } catch {
+      return;
+    }
+    if (!m || typeof m !== "object") return;
+    try {
+      handle(m);
+    } catch (e) {
+      console.error("메시지 처리 오류:", e?.message); // 한 연결의 이상한 메시지로 서버 전체가 죽지 않게
+    }
+  });
+  ws.isAlive = true;
+  ws.on("pong", () => (ws.isAlive = true));
+  ws.on("close", () => me.room?.detach(ws));
+  ws.on("error", () => {});
+  const send = (o) => ws.readyState === 1 && ws.send(JSON.stringify(o));
+  // 다른 방·자리로 옮기기 전에 지금 방에서 뗀다(소켓 하나가 방 하나, 자리 하나만 잡는다)
+  const leave = () => {
+    me.room?.detach(ws);
+    Object.assign(me, { room: null, seat: null, teacher: false });
+  };
+
+  function handle(m) {
+    switch (m.t) {
+      case "ping":
+        return send({ t: "pong", c: m.c, s: Date.now() });
+      // 선생님: 방 만들기
+      case "create": {
+        let wait = waitFor(ip);
+        if (wait) return send({ t: "error", why: "wait", secs: wait });
+        if (!passOk(m.pass)) {
+          let f = fails.get(ip) ?? { count: 0, until: 0 };
+          f.count++;
+          if (f.count >= 5) f.until = Date.now() + 60000;
+          fails.set(ip, f);
+          return send({ t: "error", why: "pass", secs: waitFor(ip) });
+        }
+        fails.delete(ip);
+        if (me.teacher) return; // 이미 방을 연 연결(만들기를 두 번 누름)
+        if (rooms.size >= L.rooms) return send({ t: "error", why: "rooms" });
+        let names = (Array.isArray(m.names) ? m.names : []).map(clean).filter(Boolean).slice(0, L.students);
+        if (!names.length) return send({ t: "error", why: "names" });
+        leave();
+        let room = new Room({ code: newCode(), cls: clean(m.cls) || "우리 반", names, bakes, onEmpty: removeRoom });
+        rooms.set(room.code, room);
+        console.log(`방 ${room.code} 열림 (학생 ${names.length}명, 방 ${rooms.size}개)`);
+        me.room = room;
+        me.teacher = true;
+        return room.attachTeacher(ws);
+      }
+      // 선생님: 다시 붙기(탭을 닫았다 열어도 방은 그대로)
+      case "teacher": {
+        let room = typeof m.code === "string" && rooms.get(m.code);
+        if (!room || m.token !== room.teacherToken) return send({ t: "error", why: "nocode" });
+        leave();
+        me.room = room;
+        me.teacher = true;
+        return room.attachTeacher(ws);
+      }
+      case "lock":
+      case "start":
+      case "fill":
+      case "next":
+      case "skip":
+      case "pause":
+      case "stats":
+        return me.teacher && me.room?.teacherMessage(m);
+      case "close":
+        if (!me.teacher || !me.room) return;
+        removeRoom(me.room);
+        return leave();
+      // 학생: 방 코드(+ 재접속 토큰)
+      case "join": {
+        if (me.seat || me.teacher) return; // 자리를 잡은 연결은 다른 자리를 더 잡지 못한다
+        if (tooMany(ip)) return send({ t: "error", why: "wait" });
+        let room = typeof m.code === "string" && rooms.get(m.code);
+        if (!room) return missed(ip), send({ t: "error", why: "nocode" });
+        if (me.room !== room) leave();
+        me.room = room;
+        me.seat = room.join(ws, typeof m.token === "string" ? m.token : null);
+        return;
+      }
+      case "pick":
+        if (!me.room || me.seat || me.teacher) return;
+        me.seat = me.room.pick(ws, m.id, m.look) || null;
+        return;
+      case "shot":
+        return me.seat && me.room.shot(me.seat, m.no, m.cell, m.mob);
+      case "resync":
+        return me.seat && me.room.sendSnapshot(me.seat, true);
+    }
+  }
+}
+
+// ── 정적 파일(배포 때 dist/) ──
+const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".svg": "image/svg+xml", ".bin": "application/octet-stream", ".glb": "model/gltf-binary", ".woff2": "font/woff2" };
+const server = http.createServer((req, res) => {
+  let path;
+  try {
+    path = decodeURIComponent(new URL(req.url, "http://x").pathname);
+  } catch {
+    res.writeHead(400);
+    return res.end();
+  }
+  if (path === "/health") return res.end("ok");
+  let file = normalize(join(DIST, path === "/" ? "index.html" : path));
+  if (!file.startsWith(DIST + sep) || !existsSync(file) || !statSync(file).isFile()) {
+    res.writeHead(404);
+    return res.end();
+  }
+  res.writeHead(200, { "content-type": TYPES[extname(file)] ?? "application/octet-stream" });
+  createReadStream(file)
+    .on("error", () => res.destroy())
+    .pipe(res);
+});
+const wss = new WebSocketServer({ server, path: "/ws", maxPayload: 16 * 1024 }).on("connection", onConnection);
+// 반쯤 끊긴 연결(와이파이가 말없이 끊김)은 20초 안에 끊어 「연결 끊김」으로 보이게 한다.
+setInterval(() => {
+  for (let ws of wss.clients) {
+    if (!ws.isAlive) ws.terminate();
+    else (ws.isAlive = false), ws.ping();
+  }
+}, 20000).unref();
+
+// ── 틱과 기록 ──
+let last = performance.now();
+setInterval(() => {
+  let now = performance.now(),
+    dt = Math.min(0.2, (now - last) / 1000);
+  last = now;
+  // 한 방의 예외가 다른 방(최대 6개)을 끊지 않게 방마다 감싼다
+  for (let r of rooms.values())
+    try {
+      r.tick(dt);
+    } catch (e) {
+      console.error(`방 ${r.code} 틱 오류:`, e.message);
+    }
+}, 50);
+setInterval(() => {
+  if (!rooms.size) return;
+  let mem = process.memoryUsage();
+  for (let r of rooms.values()) {
+    let s = r.stats;
+    console.log(`방 ${r.code}: 접속 ${r.online().length}, 받음 ${(s.in / 10240).toFixed(1)}KB/s, 보냄 ${(s.out / 10240).toFixed(1)}KB/s, 틱 평균 ${(s.tickMs / Math.max(1, s.n)).toFixed(2)}ms 최대 ${s.tickMax.toFixed(1)}ms`);
+    Object.assign(s, { in: 0, out: 0, tickMs: 0, tickMax: 0, n: 0 });
+  }
+  console.log(`메모리 ${(mem.rss / 1048576).toFixed(0)}MB (힙 ${(mem.heapUsed / 1048576).toFixed(0)}MB), 방 ${rooms.size}개`);
+}, 10000);
+
+server.listen(PORT, process.env.HOST || "0.0.0.0", () => console.log(`서버: http://localhost:${PORT}  (웹소켓 /ws)`));

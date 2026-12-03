@@ -1,0 +1,210 @@
+// 학생 입장(PRD 6-1, 설계 9-2): 방 번호 → 명단에서 이름 고르기 → 꾸미기 → 장 화면.
+// 학생 화면에는 자유 입력 칸이 없다(방 번호 숫자만). 재접속 표(방 번호 + 토큰)는 이 기기 localStorage에 둔다.
+import * as T from "three";
+import { connect } from "./net.js";
+import { LOOKS, cleanLook, figureLook } from "./protocol.js";
+import { figure } from "./crowd.js";
+import { start } from "./stage.js";
+
+const SEAT = "iceman.seat",
+  $ = (s, root = document) => root.querySelector(s),
+  entry = $("#entry"),
+  steps = [...entry.querySelectorAll("section")];
+const ERRORS = {
+  nocode: "그런 방이 없어요. 교실 화면의 번호를 다시 봐 주세요.",
+  locked: "지금은 들어갈 수 없어요. 선생님께 말해 주세요.",
+  full: "방이 꽉 찼어요.",
+  taken: "다른 친구가 먼저 골랐어요. 다른 이름을 골라요.",
+  stale: "그 수업은 끝났어요. 교실 화면의 번호를 넣어 주세요.",
+  wait: "잠시 뒤에 다시 해 주세요.",
+};
+let game = null, // 장 화면이 시작되면 서버 메시지를 거기로 넘긴다
+  queue = [], // 장 화면을 불러오는 동안 온 메시지
+  loading = false,
+  roster = null,
+  chosen = -1;
+
+const seat = () => {
+  try {
+    return JSON.parse(localStorage.getItem(SEAT));
+  } catch {
+    return null;
+  }
+};
+function show(step, error = "") {
+  for (let s of steps) s.hidden = s.dataset.step !== step;
+  let cur = steps.find((s) => s.dataset.step === step),
+    e = cur && $(".error", cur);
+  if (e) e.textContent = error;
+  entry.hidden = false;
+  if (step === "code") $(".codeIn").focus();
+}
+// forget: 수업이 끝났을 때만 재접속 표를 지운다(다른 탭에 자리를 넘긴 창은 지우지 않는다. 그 탭이 쓰고 있다)
+function ended(text, forget = true) {
+  game = null;
+  net.close();
+  if (forget) localStorage.removeItem(SEAT);
+  document.body.innerHTML = "";
+  let p = document.createElement("p");
+  p.className = "card";
+  p.style.cssText = "color:#3b3145;font-size:22px;text-align:center";
+  p.textContent = text;
+  document.body.append(p);
+}
+
+const net = connect({
+  onOpen(n) {
+    let s = seat();
+    if (s) n.send({ t: "join", code: s.code, token: s.token }); // 재접속: 같은 이름·꾸미기·칠한 상태로
+    else if (!game && !loading) show("code");
+  },
+  onState: (st) => ($("#netState") ?? {}).hidden = st === "open", // 수업이 끝나 화면을 비운 뒤에도 끊김 알림이 올 수 있다
+  onMessage(m) {
+    if (m.t === "closed") return ended("수업이 끝났어요. 함께해 줘서 고마워요!");
+    if (m.t === "replaced") return ended("다른 창에서 같은 이름으로 들어왔어요. 이 창은 닫아도 돼요.", false);
+    if (game && m.t === "error") return ["nocode", "stale"].includes(m.why) && ended("수업이 끝났어요. 함께해 줘서 고마워요!"); // 다시 붙을 때 방이 없어졌다
+    if (game) return game.message(m);
+    if (loading) return queue.push(m);
+    entryMessage(m);
+  },
+  onBinary(b) {
+    if (game) game.binary(b);
+    else if (loading) queue.push(b);
+  },
+});
+
+function entryMessage(m) {
+  if (m.t === "error") {
+    if (seat() && ["nocode", "stale", "locked", "full"].includes(m.why)) localStorage.removeItem(SEAT); // 방이 끝났거나 표가 낡았다
+    return show(m.why === "taken" ? "names" : "code", ERRORS[m.why] ?? "");
+  }
+  if (m.t === "roster") {
+    roster = m;
+    $(".cls").textContent = m.cls;
+    $(".names").replaceChildren(
+      ...m.names.map((name, i) => {
+        let li = document.createElement("li"),
+          b = document.createElement("button");
+        b.type = "button";
+        b.textContent = name;
+        b.disabled = m.taken[i];
+        b.onclick = () => {
+          chosen = i;
+          showLook();
+        };
+        li.append(b);
+        return li;
+      }),
+    );
+    let err = $("[data-step=names] .error").textContent;
+    return show("names", err);
+  }
+  if (m.t === "welcome") return enter(m);
+}
+
+// ── 방 번호 ──
+const codeIn = $(".codeIn");
+codeIn.addEventListener("input", () => (codeIn.value = codeIn.value.replace(/\D/g, "").slice(0, 4)));
+const go = () => {
+  if (codeIn.value.length !== 4) return show("code", "숫자 네 자리를 넣어요.");
+  $("[data-step=names] .error").textContent = "";
+  net.send({ t: "join", code: codeIn.value });
+};
+$(".go").addEventListener("click", go);
+codeIn.addEventListener("keydown", (e) => e.key === "Enter" && go());
+
+// ── 꾸미기(목도리 색, 모자, 표정, 소품). 처음 값은 무작위 ──
+let look = cleanLook({}),
+  preview = null;
+const ROWS = [
+  ["목도리 색", "color", LOOKS.colors.map((c) => ["", c])],
+  ["모자", "hat", ["높은 모자", "방울 모자", "고깔모자"].map((t) => [t])],
+  ["표정", "face", ["또랑또랑", "졸린 눈", "보통"].map((t) => [t])],
+  ["소품", "prop", ["없음", "안경", "귀마개", "가방"].map((t) => [t])],
+];
+function showLook() {
+  let rows = $(".rows");
+  rows.replaceChildren(
+    ...ROWS.map(([label, key, list]) => {
+      let row = document.createElement("div"),
+        b = document.createElement("b"),
+        box = document.createElement("div");
+      row.className = "row";
+      b.textContent = label;
+      list.forEach(([text, swatch], i) => {
+        let btn = document.createElement("button");
+        btn.type = "button";
+        btn.textContent = text;
+        btn.setAttribute("aria-label", text || `${label} ${i + 1}`);
+        if (swatch) (btn.className = "swatch"), (btn.style.background = swatch);
+        btn.setAttribute("aria-pressed", look[key] === i);
+        btn.onclick = () => {
+          look[key] = i;
+          box.querySelectorAll("button").forEach((x, j) => x.setAttribute("aria-pressed", j === i));
+          preview?.set(look);
+        };
+        box.append(btn);
+      });
+      row.append(b, box);
+      return row;
+    }),
+  );
+  show("look");
+  preview ??= lookPreview($(".look canvas"));
+  preview.set(look);
+}
+$(".done").addEventListener("click", () => {
+  show("wait");
+  net.send({ t: "pick", id: chosen, look });
+});
+
+// 꾸미기 미리보기: 내 눈사람이 천천히 돈다(장 화면과 같은 모양 함수, 간단한 조명)
+function lookPreview(canvas) {
+  const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: true }),
+    scene = new T.Scene(),
+    camera = new T.PerspectiveCamera(30, canvas.width / canvas.height, 0.1, 20),
+    mesh = new T.Mesh(new T.BufferGeometry(), new T.MeshLambertMaterial({ vertexColors: true }));
+  renderer.setSize(canvas.width / 2, canvas.height / 2, false);
+  renderer.setPixelRatio(2);
+  scene.add(mesh, new T.AmbientLight("#fff", 1.6), new T.DirectionalLight("#fff", 1.6).translateX(2).translateY(3).translateZ(4));
+  camera.position.set(0, 1.2, 4.6);
+  camera.lookAt(0, 0.85, 0);
+  let alive = true;
+  (function spin(t) {
+    if (!alive) return;
+    mesh.rotation.y = Math.sin(t / 1500) * 0.7;
+    renderer.render(scene, camera);
+    requestAnimationFrame(spin);
+  })(0);
+  return {
+    set(l) {
+      mesh.geometry.dispose();
+      mesh.geometry = figure(0, 0, figureLook(l));
+    },
+    dispose() {
+      alive = false;
+      mesh.geometry.dispose();
+      renderer.dispose();
+      renderer.forceContextLoss();
+    },
+  };
+}
+
+// ── 장 화면으로 ── 불러오는 동안 온 메시지(스냅숏 등)는 모아 두었다가 넘긴다.
+async function enter(w) {
+  localStorage.setItem(SEAT, JSON.stringify({ code: w.code, token: w.token }));
+  show("wait");
+  preview?.dispose();
+  preview = null;
+  loading = true;
+  try {
+    game = await start({ online: { net, welcome: w } });
+  } catch (e) {
+    console.error(e);
+    return ended("화면을 불러오지 못했어요. 새로고침해 주세요.", false);
+  }
+  loading = false;
+  entry.hidden = true;
+  for (let m of queue) m instanceof ArrayBuffer ? game.binary(m) : game.message(m);
+  queue = [];
+}

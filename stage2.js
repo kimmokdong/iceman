@@ -1,0 +1,470 @@
+import * as T from "three";
+import { part, merge, material, shape as g, rng, uni } from "./art.js";
+import { paperPine, paperRidges } from "./popup.js";
+import { loadHomes } from "./assets.js";
+import { lantern, cookie, giftBox } from "./spirits.js";
+// 걸을 수 있는 곳·출발점·구역·방울 자리·맨홀은 서버도 쓰므로 stage2map.js에 있다.
+import { HALF, PLAZA, ROAD, ALLEY, ALLEY_W, CORNER, ZONES, QUAD, HOLES, TREE, FACE, spawn, inside, spot, zoneAt } from "./stage2map.js";
+
+// 2장 「시간이 멈춘 마을」(PRD 11장): 한낮. 가운데 트리 광장 + 십자 큰길 + 네모 골목 + 구역 넷
+// (A 크리스마스 시장, B 주택가, C 시계탑 광장, D 연못 골목). 기준 그림: docs/장별 환경 기준 그림.webp 가운데.
+// 칠할 물체 사이는 2m 가까이 띄운다(아트 6장). 정령 14(쿠키 인형 4, 선물 상자 4, 랜턴 6)도 칠할 물체다.
+// 커다란 트리는 별이 없어 칠할 물체에서 빠진다(점등식에서 별을 단다).
+
+// 한낮 하늘(아트 5장): 위 맑은 하늘색 → 지평선 따뜻한 흰빛. 칠하기 전에는 회색, 장 전환 지평선 물결(farFill)로 물든다.
+function noonSky(scene) {
+  const sky = new T.Mesh(
+    new T.SphereGeometry(150, 48, 24),
+    new T.ShaderMaterial({
+      side: T.BackSide,
+      depthWrite: false,
+      uniforms: uni,
+      vertexShader: `varying vec3 q;void main(){q=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+      fragmentShader: `varying vec3 q;uniform float farFill;
+float hs(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hs(i),hs(i+vec2(1,0)),f.x),mix(hs(i+vec2(0,1)),hs(i+1.),f.x),f.y);}
+void main(){float h=smoothstep(-.02,.5,q.y);vec2 u=q.xz/(q.y+.35);
+vec3 c=mix(vec3(.965,.945,.89),vec3(.56,.75,.91),pow(h,.6));
+float b=vn(u*1.2)*.6+vn(u*3.8)*.4; c=mix(c,vec3(1.),.55*smoothstep(.55,.85,b)*h);
+float sun=smoothstep(.985,.998,dot(q,normalize(vec3(.3,.85,-.45)))); c=mix(c,vec3(1.,.98,.9),sun);
+c*=.97+.05*vn(u*14.);
+c=mix(mix(vec3(.92,.91,.92),vec3(.78,.79,.82),h),c,farFill);gl_FragColor=vec4(c,1.);
+ #include <colorspace_fragment>
+}`,
+    }),
+  );
+  sky.renderOrder = -5;
+  scene.add(sky);
+}
+
+export async function buildVillage(scene) {
+  const solid = [],
+    glowing = [],
+    random = rng(2207),
+    p = (...a) => part(solid, ...a),
+    l = (...a) => part(glowing, ...a),
+    obstacles = [], // 부딪히는 원기둥 [x, z, 반지름, 높이]
+    things = [], // 진행에 들어가는 칠할 물체 [x, z, 반지름, 높이, 구역]
+    backdrop = [[], [], []], // 30·60·90%에 물드는 가까운 배경 세 겹
+    spirits = [],
+    taken = []; // 자리 잡은 것 [x, z, r]: 겹치지 않게
+  const thing = (x, z, r, h, hard = true, body = r) => {
+    things.push([x, z, r, h, zoneAt(x, z)]);
+    taken.push([x, z, body]);
+    if (hard) obstacles.push([x, z, body, h]);
+  };
+  // 그 자리에 반지름 r짜리를 놓아도 되는가: 광장·큰길·골목을 비우고, 다른 것과 gap 넘게 띄운다.
+  const room = (x, z, r, gap = 1.6) => {
+    let ax = Math.abs(x),
+      az = Math.abs(z);
+    return (
+      ax + r < HALF + 0.4 &&
+      az + r < HALF + 0.4 &&
+      Math.hypot(x, z) + r < CORNER + 0.4 &&
+      Math.hypot(x, z) - r > PLAZA + 0.8 &&
+      ax - r > ROAD / 2 + 0.6 &&
+      az - r > ROAD / 2 + 0.6 &&
+      Math.abs(Math.max(ax, az) - ALLEY) > ALLEY_W / 2 + r + 0.6 &&
+      taken.every(([tx, tz, tr]) => Math.hypot(x - tx, z - tz) > r + tr + gap)
+    );
+  };
+  // 구역 i 안 빈자리: in 골목 안쪽 블록, out 골목 바깥 블록
+  const free = (i, r, where = "any") => {
+    let [sx, sz] = QUAD[i];
+    for (let k = 0; k < 800; k++) {
+      let x = sx * (3 + random() * (HALF - 3)),
+        z = sz * (3 + random() * (HALF - 3)),
+        m = Math.max(Math.abs(x), Math.abs(z));
+      if ((where === "in" && m > ALLEY) || (where === "out" && m < ALLEY)) continue;
+      if (room(x, z, r)) return [x, z];
+    }
+    throw new Error(`2장 지도: 구역 ${ZONES[i]}에 빈자리가 없습니다(반지름 ${r})`);
+  };
+  const face = (x, z) => Math.atan2(-x, -z); // 광장 쪽을 본다
+  const pyramid = new T.ConeGeometry(1, 1, 4);
+  pyramid.rotateY(Math.PI / 4);
+  // 박공지붕(삼각 기둥): 폭 1, 높이 1, 길이 1
+  const prism = new T.CylinderGeometry(1, 1, 1, 3); // 바닥 y=0, 꼭대기 y=1, 용마루는 x 방향
+  prism.rotateZ(Math.PI / 2);
+  prism.rotateX(-Math.PI / 2);
+  prism.scale(1, 1 / 1.5, 1 / 1.732);
+  prism.translate(0, 1 / 3, 0);
+
+  // ── 칠할 소품 만들기 ──
+  const pine = (x, z, h) => (paperPine(p, x, z, h, things.length), thing(x, z, Math.min(1.7, h * 0.25), h));
+  // 장식 트리(약 2.8m): 원뿔 세 겹 + 장식 공
+  const xtree = (x, z) => {
+    p(g.pole, "#7a5a43", x, 0.3, z, 0.15, 0.6, 0.15);
+    for (let k = 0; k < 3; k++) {
+      p(g.cone, ["#2f6a4a", "#3f7d4f", "#4f8a52"][k], x, 0.9 + k * 0.62, z, 1.05 - k * 0.28, 1.1, 1.05 - k * 0.28);
+      p(g.cone, "#f4f6fb", x, 1.12 + k * 0.62, z, 0.75 - k * 0.22, 0.6, 0.75 - k * 0.22);
+    }
+    for (let k = 0; k < 9; k++) p(g.ball, ["#d94a4a", "#e8b84a", "#4f8fc9"][k % 3], x + Math.sin(k * 2.4) * (0.85 - (k % 3) * 0.22), 0.75 + (k % 3) * 0.6, z + Math.cos(k * 2.4) * (0.85 - (k % 3) * 0.22), 0.1);
+    thing(x, z, 1.1, 2.8);
+  };
+  const lamp = (x, z) => {
+    p(g.pole, "#3d4a5a", x, 1.4, z, 0.1, 2.8, 0.1);
+    p(g.pole, "#3d4a5a", x, 0.15, z, 0.24, 0.3, 0.24);
+    l(g.ball, "#ffd27a", x, 3, z, 0.26, 0.38, 0.26);
+    p(g.cone, "#2f3a5e", x, 3.42, z, 0.42, 0.34, 0.42);
+    p(g.box, "#c8463d", x, 2.4, z, 0.07, 0.5, 0.42); // 리본 깃발
+    thing(x, z, 0.5, 3.6);
+  };
+  const bench = (x, z, a) => {
+    p(g.box, "#9b6b48", x, 0.42, z, 1.7, 0.14, 0.5, 0, a);
+    p(g.box, "#8a5f42", x - Math.sin(a) * 0.2, 0.78, z - Math.cos(a) * 0.2, 1.7, 0.4, 0.08, 0, a);
+    for (let s of [-1, 1]) p(g.box, "#3d4a5a", x + Math.cos(a) * s * 0.7, 0.2, z - Math.sin(a) * s * 0.7, 0.1, 0.4, 0.45, 0, a);
+    p(g.low, "#f4f6fb", x, 0.52, z, 0.6, 0.06, 0.2, 0, a);
+    thing(x, z, 0.95, 1);
+  };
+  // 시장 가판대: 계산대, 기둥, 줄무늬 차양, 물건
+  const stall = (x, z, a, c) => {
+    const at = (dx, dz) => [x + Math.cos(a) * dx + Math.sin(a) * dz, z - Math.sin(a) * dx + Math.cos(a) * dz];
+    p(g.box, "#a8774f", x, 0.55, z, 2.8, 1.1, 1.2, 0, a);
+    for (let s of [-1, 1])
+      for (let b of [-1, 1]) {
+        let [qx, qz] = at(s * 1.3, b * 0.55);
+        p(g.pole, "#7a5a43", qx, 1.6, qz, 0.07, 3.2, 0.07);
+      }
+    for (let k = 0; k < 6; k++) {
+      let [sx, sz] = at(-1.25 + k * 0.5, 0);
+      p(g.box, k % 2 ? "#fbf2df" : c, sx, 3.05, sz, 0.5, 0.12, 1.9, 0.18, a);
+    }
+    for (let k = 0; k < 5; k++) {
+      let [gx, gz] = at(-1 + k * 0.5, 0.25);
+      if (k % 2) p(g.box, ["#4f8fc9", "#e8b84a", "#d94a4a"][k % 3], gx, 1.3, gz, 0.34, 0.34, 0.34, 0, a + k);
+      else p(g.ball, ["#d94a4a", "#4f9a5e", "#e77fa8"][k % 3], gx, 1.28, gz, 0.2);
+    }
+    thing(x, z, 1.8, 3.3);
+  };
+  // 작은 가게(쿠키 가게·장난감 가게): 벽, 박공지붕, 문, 창, 간판
+  const shop = (x, z, a, wall, roof, sign) => {
+    const at = (dx, dz) => [x + Math.cos(a) * dx + Math.sin(a) * dz, z - Math.sin(a) * dx + Math.cos(a) * dz];
+    p(g.box, wall, x, 1.75, z, 4.2, 3.5, 3.4, 0, a);
+    p(prism, roof, x, 3.5, z, 4.6, 1.6, 3.9, 0, a);
+    p(g.box, "#f4f6fb", x, 5.08, z, 4.7, 0.16, 0.45, 0, a); // 용마루 눈
+    let [dx, dz] = at(0, 1.72);
+    p(g.box, "#7a4d32", dx, 1, dz, 1, 2, 0.08, 0, a);
+    for (let s of [-1, 1]) {
+      let [wx, wz] = at(s * 1.35, 1.72);
+      l(g.box, "#ffe2a0", wx, 1.9, wz, 0.8, 0.8, 0.06, 0, a);
+      p(g.box, "#7a4d32", wx, 1.45, wz, 1, 0.1, 0.2, 0, a);
+    }
+    let [sx, sz] = at(0, 1.85);
+    sign(sx, sz);
+    thing(x, z, 2.8, 5.4, true, 2.5);
+  };
+  const cookieSign = (x, z) => {
+    p(g.pole, "#b8743f", x, 2.75, z, 0.55, 0.12, 0.55, Math.PI / 2, 0, 0);
+    for (let k = 0; k < 6; k++) p(g.ball, "#5e3b22", x + Math.sin(k * 1.1) * 0.3, 2.75 + Math.cos(k * 1.1) * 0.3, z + 0.08, 0.06);
+  };
+  const toySign = (x, z) => {
+    p(g.ball, "#a8774f", x, 2.65, z + 0.05, 0.3, 0.32, 0.18); // 곰 인형 얼굴
+    for (let s of [-1, 1]) p(g.ball, "#a8774f", x + s * 0.24, 2.92, z + 0.05, 0.11, 0.11, 0.08);
+    p(g.ball, "#3b2c2c", x, 2.6, z + 0.2, 0.06, 0.05, 0.04);
+  };
+  const house = (homes, x, z, a, i, s = 1) => {
+    let h = homes[i % homes.length].scene.clone();
+    h.scale.setScalar(s);
+    h.rotation.y = a;
+    h.position.set(x, 0, z);
+    h.updateMatrixWorld(true);
+    h.traverse((o) => {
+      if (!o.isMesh) return;
+      let geo = o.geometry.clone().applyMatrix4(o.matrixWorld);
+      part(o.material.name.includes("창빛") ? glowing : solid, geo, o.material.color, 0, 0, 0);
+      geo.dispose();
+    });
+    thing(x, z, 3.9 * s, 8.5 * s, true, 3 * s);
+  };
+  const fence = (x0, z0, x1, z1) => {
+    let n = Math.ceil(Math.hypot(x1 - x0, z1 - z0) / 1.5);
+    for (let k = 0; k <= n; k++) p(g.pole, "#f4f0e6", x0 + ((x1 - x0) * k) / n, 0.5, z0 + ((z1 - z0) * k) / n, 0.08, 1, 0.08);
+    for (let y of [0.45, 0.82]) p(g.box, "#e7ddc9", (x0 + x1) / 2, y, (z0 + z1) / 2, 0.07, 0.09, Math.hypot(x0 - x1, z0 - z1), 0, Math.atan2(x1 - x0, z1 - z0));
+    thing((x0 + x1) / 2, (z0 + z1) / 2, Math.hypot(x1 - x0, z1 - z0) / 2, 1, false);
+  };
+  const mailbox = (x, z) => {
+    p(g.pole, "#5a4636", x, 0.55, z, 0.07, 1.1, 0.07);
+    p(g.box, "#c8463d", x, 1.25, z, 0.45, 0.4, 0.7);
+    p(g.pole, "#c8463d", x, 1.45, z, 0.2, 0.7, 0.2, Math.PI / 2, 0, 0);
+    thing(x, z, 0.5, 1.6);
+  };
+  const snowman = (x, z) => {
+    p(g.ball, "#f4f6fb", x, 0.55, z, 0.62);
+    p(g.ball, "#f4f6fb", x, 1.35, z, 0.42);
+    p(g.pole, "#2b2b38", x, 1.95, z, 0.3, 0.42, 0.3);
+    p(g.pole, "#2b2b38", x, 1.76, z, 0.45, 0.05, 0.45);
+    p(g.box, "#d94a4a", x, 1.08, z, 0.6, 0.14, 0.6, 0, 0.4); // 목도리
+    p(g.cone, "#e48a3c", x, 1.38, z + 0.45, 0.06, 0.3, 0.06, Math.PI / 2, 0, 0);
+    thing(x, z, 0.7, 2.2);
+  };
+  const barrel = (x, z) => {
+    p(g.pole, "#9b6b48", x, 0.5, z, 0.45, 1, 0.45);
+    for (let y of [0.2, 0.8]) p(g.ring, "#3d4a5a", x, y, z, 0.46, 0.46, 0.3, Math.PI / 2, 0, 0);
+    p(g.low, "#f4f6fb", x, 1.02, z, 0.4, 0.08, 0.4);
+    thing(x, z, 0.6, 1.2);
+  };
+  const giftPile = (x, z) => {
+    for (let [dx, dz, s, c] of [[0, 0, 0.7, "#d94a4a"], [0.6, 0.3, 0.5, "#4f8fc9"], [-0.4, 0.5, 0.45, "#4f9a5e"], [0.2, -0.5, 0.4, "#e8b84a"]]) {
+      p(g.box, c, x + dx, s / 2, z + dz, s, s, s, 0, dx * 2);
+      p(g.box, "#f1d27a", x + dx, s / 2, z + dz, s * 0.18, s * 1.02, s * 1.02, 0, dx * 2);
+    }
+    thing(x, z, 1, 1);
+  };
+  const flowers = (x, z) => {
+    p(g.box, "#9b6b48", x, 0.35, z, 1.6, 0.7, 0.8);
+    for (let k = 0; k < 10; k++) p(g.ball, k % 3 ? "#d94a4a" : "#4f9a5e", x + (k % 5) * 0.3 - 0.6, 0.85, z + (k < 5 ? -0.18 : 0.18), 0.14);
+    thing(x, z, 0.9, 1.1);
+  };
+  const rock = (x, z) => {
+    p(g.gem, "#9396a9", x, 0.36, z, 0.8, 0.65, 1);
+    p(g.low, "#e7eaf1", x, 0.62, z, 0.84, 0.45, 1);
+    thing(x, z, 0.9, 1.3);
+  };
+  // 전구 줄(장식, 진행에 들지 않음): 두 기둥 사이에 처진 줄과 빛나는 전구
+  const lights = (x0, z0, x1, z1) => {
+    for (let [x, z] of [[x0, z0], [x1, z1]]) p(g.pole, "#5a4636", x, 2.1, z, 0.06, 4.2, 0.06);
+    let len = Math.hypot(x1 - x0, z1 - z0),
+      ry = Math.atan2(x1 - x0, z1 - z0);
+    for (let k = 0; k < 12; k++) {
+      let f = (k + 0.5) / 12,
+        y = 4 - 0.6 * Math.sin(f * Math.PI);
+      p(g.box, "#5a4636", x0 + (x1 - x0) * f, y + 0.05, z0 + (z1 - z0) * f, 0.03, 0.03, len / 12, 0, ry);
+      l(g.ball, ["#ffd27a", "#ff9a8a", "#a8e0ff"][k % 3], x0 + (x1 - x0) * f, y - 0.08, z0 + (z1 - z0) * f, 0.09, 0.12, 0.09);
+    }
+  };
+  const spirit = (s) => {
+    spirits.push(s);
+    scene.add(s.root);
+    thing(s.x, s.z, s.reach ?? s.r, s.h, true, s.r);
+  };
+
+  // ── 땅: 눈 덮인 마을, 트리 광장 돌바닥, 십자 큰길, 네모 골목 ──
+  p(g.box, "#eef1f8", 0, -0.1, 0, 260, 0.2, 260);
+  p(g.disc, "#e4dccb", 0, 0.008, 0, PLAZA, 0.016, PLAZA);
+  for (let a of [0, Math.PI / 2]) p(g.box, "#cdbd9f", 0, 0.012, 0, a ? 2 * HALF : ROAD, 0.02, a ? ROAD : 2 * HALF);
+  for (let [sx, sz] of [[1, 0], [-1, 0], [0, 1], [0, -1]])
+    p(g.box, "#c9b89a", sx * ALLEY, 0.014, sz * ALLEY, sx ? ALLEY_W : 2 * ALLEY + ALLEY_W, 0.02, sz ? ALLEY_W : 2 * ALLEY + ALLEY_W);
+  for (let i = 0; i < 40; i++) {
+    let x = (random() * 2 - 1) * HALF,
+      z = (random() * 2 - 1) * HALF;
+    if (!room(x, z, 1, 0)) continue;
+    p(g.low, "#f6f7fb", x, 0, z, 0.8 + random() * 1.2, 0.25 + random() * 0.25, 0.8 + random() * 1);
+  }
+  // 잉크 맨홀 자리: 둥근 쇠뚜껑(몬스터는 paintgame이 띄운다). 길 위라 진행에 들지 않는다.
+  for (let [x, z] of HOLES) {
+    p(g.disc, "#4a4458", x, 0.02, z, 0.85, 0.04, 0.85);
+    p(g.ring, "#2d2838", x, 0.04, z, 0.78, 0.78, 0.1, Math.PI / 2, 0, 0);
+  }
+
+  // ── 가운데 트리 광장: 커다란 트리(칠할 물체 아님, 별 자리는 비었다), 선물 상자 정령 넷, 분수대, 의자 ──
+  {
+    let [tx, tz] = TREE;
+    p(g.pole, "#73534d", tx, 1.2, tz, 0.55, 2.4, 0.55);
+    for (let k = 0; k < 6; k++) {
+      let f = k / 6,
+        r = 3.4 * (1 - f * 0.85),
+        y = 1.6 + f * 8.4;
+      p(g.cone, ["#275348", "#3d6542", "#547747"][k % 3], tx, y + 1, tz, r, 2.4, r);
+      p(g.cone, "#d1e8eb", tx, y + 1.45, tz, r * 0.78, 1.5, r * 0.78);
+    }
+    for (let k = 0; k < 18; k++) p(g.ball, ["#d94a4a", "#e8b84a", "#4f8fc9"][k % 3], tx + Math.sin(k * 2.2) * (3 - (k % 6) * 0.42), 2 + (k % 6) * 1.35, tz + Math.cos(k * 2.2) * (3 - (k % 6) * 0.42), 0.2);
+    p(g.pole, "#9c94a8", tx, 11.6, tz, 0.08, 0.6, 0.08); // 별이 없는 꼭대기 받침
+    obstacles.push([tx, tz, 3.4, 11]);
+    taken.push([tx, tz, 3.4]);
+    ["#c8463d", "#4f8fc9", "#4f9a5e", "#9b7fc4"].forEach((c, k) => {
+      let a = Math.PI / 4 + (k * Math.PI) / 2,
+        x = 6.3 * Math.sin(a),
+        z = 6.3 * Math.cos(a);
+      spirit(giftBox(x, z, face(x, z) + Math.PI, c)); // 얼굴은 바깥(광장에 들어오는 학생) 쪽
+    });
+    // 분수대(트리 뒤, 북쪽)
+    let [fx, fz] = [0, -8.4];
+    p(g.pole, "#b8b2c6", fx, 0.3, fz, 1.6, 0.6, 1.6);
+    p(g.pole, "#a9d4ea", fx, 0.58, fz, 1.4, 0.06, 1.4);
+    p(g.pole, "#b8b2c6", fx, 1, fz, 0.22, 1.4, 0.22);
+    p(g.pole, "#b8b2c6", fx, 1.7, fz, 0.7, 0.16, 0.7);
+    p(g.ball, "#a9d4ea", fx, 1.95, fz, 0.35, 0.3, 0.35);
+    thing(fx, fz, 1.7, 2.3);
+    for (let a of [0.55, -0.55, Math.PI - 0.7, Math.PI + 0.7]) {
+      let x = 9.4 * Math.sin(a),
+        z = 9.4 * Math.cos(a);
+      bench(x, z, a + Math.PI);
+    }
+  }
+
+  const homes = await loadHomes();
+
+  // ── A 크리스마스 시장(남서): 가판대, 전구 줄, 쿠키 가게, 장난감 가게, 쿠키 인형 ──
+  {
+    stall(-6.6, 16.5, Math.PI, "#c8463d");
+    stall(-12.6, 16.5, Math.PI, "#4f8a52");
+    stall(-16.5, 12.4, -Math.PI / 2, "#4f8fc9");
+    stall(-16.5, 6.4, -Math.PI / 2, "#e8a13a");
+    lights(-4.2, 18.4, -14.8, 18.4);
+    lights(-18.4, 4.1, -18.4, 14.8);
+    shop(-12, 30, Math.PI, "#f1d9b5", "#b8743f", cookieSign); // 쿠키 가게: 문이 골목(북쪽)
+    shop(-30.5, 12, Math.PI / 2, "#cfe0ef", "#c8463d", toySign); // 장난감 가게: 문이 골목(동쪽)
+    for (let [x, z] of [[-6.5, 25.2], [-17.5, 25.4]]) spirit(cookie(x, z, Math.PI));
+    for (let i = 0; i < 2; i++) {
+      let [x, z] = free(0, 0.45, "in");
+      spirit(cookie(x, z, face(x, z)));
+    }
+    for (let i = 0; i < 3; i++) xtree(...free(0, 1.1));
+    for (let i = 0; i < 2; i++) barrel(...free(0, 0.6, "in"));
+    for (let i = 0; i < 2; i++) giftPile(...free(0, 1));
+    for (let i = 0; i < 6; i++) pine(...free(0, 1.7, "out"), 6 + random() * 2);
+    lamp(-4.2, 24.2);
+    lamp(...free(0, 0.5, "out"));
+    bench(...free(0, 0.95, "out"), 0.4);
+  }
+
+  // ── B 주택가(북서): 집 넷, 울타리, 우체통, 눈사람, 랜턴 정령 ──
+  {
+    house(homes, -30.5, -11, Math.PI / 2, 0);
+    house(homes, -12, -30.5, 0, 2);
+    house(homes, -29, -29, Math.PI / 4, 3);
+    house(homes, -14.5, -14.5, Math.PI / 4, 4);
+    fence(-25.5, -16.5, -25.5, -24.5);
+    fence(-17, -25, -24.5, -25);
+    for (let i = 0; i < 3; i++) mailbox(...free(1, 0.5));
+    snowman(...free(1, 0.7, "in"));
+    for (let i = 0; i < 6; i++) pine(...free(1, 1.7, "out"), 6 + random() * 2.5);
+    for (let i = 0; i < 2; i++) xtree(...free(1, 1.1, "in"));
+    for (let i = 0; i < 2; i++) lamp(...free(1, 0.5));
+    bench(...free(1, 0.95), -0.8);
+    for (let [x, z] of [[-23.7, -6], [-6, -23.7]]) spirit(lantern(x, z, face(x, z)));
+  }
+
+  // ── C 시계탑 광장(북동): 시계탑, 작은 광장, 무대, 장식 아치 ──
+  {
+    let [cx, cz] = [29, -29];
+    p(g.disc, "#e4dccb", cx, 0.01, cz, 6.4, 0.016, 6.4);
+    p(g.box, "#c9b79c", cx, 1, cz, 3.6, 2, 3.6);
+    p(g.box, "#e7d8bd", cx, 6, cz, 2.8, 8, 2.8);
+    p(g.box, "#b08a62", cx, 10.4, cz, 3.2, 0.5, 3.2);
+    p(pyramid, "#3f5f8a", cx, 12.3, cz, 2.6, 3.4, 2.6);
+    p(g.ball, "#e8b84a", cx, 14.1, cz, 0.22);
+    // 네 면 시계(멈춘 바늘: 12시와 3시). 앞뒤(z) 면은 원판을 x축으로, 옆(x) 면은 z축으로 눕힌다.
+    for (let [ox, oz] of [[0, 1.42], [1.42, 0], [0, -1.42], [-1.42, 0]]) {
+      let side = ox !== 0,
+        ry = side ? Math.PI / 2 : 0;
+      p(g.pole, "#fbf2df", cx + ox, 8.6, cz + oz, 0.95, 0.08, 0.95, side ? 0 : Math.PI / 2, 0, side ? Math.PI / 2 : 0);
+      p(g.ring, "#3f5f8a", cx + ox * 1.03, 8.6, cz + oz * 1.03, 0.95, 0.95, 0.4, 0, ry, 0);
+      p(g.box, "#2b2b38", cx + ox * 1.06, 8.85, cz + oz * 1.06, 0.08, 0.55, 0.04, 0, ry, 0);
+      p(g.box, "#2b2b38", cx + ox * 1.06 + (side ? 0 : 0.2), 8.6, cz + oz * 1.06 + (side ? -Math.sign(ox) * 0.2 : 0), 0.4, 0.07, 0.04, 0, ry, 0);
+    }
+    thing(cx, cz, 2.6, 14.5, true, 2.3);
+    taken.push([cx, cz, 4.5]); // 둘레 작은 광장을 비운다
+    // 무대(골목 쪽을 본다)
+    let [sx, sz] = [11.5, -31];
+    p(g.box, "#a8774f", sx, 0.5, sz, 8, 1, 4.6);
+    p(g.box, "#c8463d", sx, 3, sz - 2.1, 8, 4, 0.3);
+    for (let s of [-1, 1]) p(g.pole, "#7a5a43", sx + s * 3.9, 2.6, sz + 2.1, 0.12, 4.2, 0.12);
+    for (let k = 0; k < 9; k++) p(g.ball, ["#4f9a5e", "#e8b84a", "#d94a4a"][k % 3], sx - 3.9 + k * 0.975, 4.5 - 0.5 * Math.sin((k / 8) * Math.PI), sz + 2.1, 0.17);
+    thing(sx, sz, 4.2, 5, true, 3.8);
+    // 장식 아치(안쪽 블록, 광장에서 시계탑 쪽으로 걸어 지나간다)
+    {
+      let [ax, az] = [15, -15],
+        a = Math.PI / 4;
+      for (let s of [-1, 1]) p(g.pole, "#e6a1b5", ax + Math.cos(a) * s * 1.3, 1.3, az - Math.sin(a) * s * 1.3, 0.12, 2.6, 0.12);
+      p(g.ring, "#4f8a52", ax, 2.5, az, 1.35, 1.2, 1.4, 0, a + Math.PI / 2, 0);
+      for (let k = 0; k < 9; k++) p(g.ball, k % 2 ? "#d94a4a" : "#e8b84a", ax + Math.cos(a) * Math.cos(k * 0.39) * 1.35, 2.5 + Math.sin(k * 0.39) * 1.2, az - Math.sin(a) * Math.cos(k * 0.39) * 1.35, 0.16);
+      thing(ax, az, 1.5, 3.8, false);
+      taken.push([ax, az, 1.8]);
+    }
+    xtree(...free(2, 1.1, "in"));
+    for (let i = 0; i < 2; i++) flowers(...free(2, 0.9, "in"));
+    for (let k = 0; k < 3; k++) {
+      let a = (k / 3) * Math.PI * 2 + 0.5;
+      bench(cx + Math.sin(a) * 5.4, cz + Math.cos(a) * 5.4, a + Math.PI);
+    }
+    for (let i = 0; i < 3; i++) lamp(...free(2, 0.5));
+    for (let i = 0; i < 6; i++) pine(...free(2, 1.7, "out"), 6 + random() * 2);
+    snowman(...free(2, 0.7, "in"));
+    spirit(lantern(23.7, -6, face(23.7, -6)));
+  }
+
+  // ── D 연못 골목(남동): 얼어붙은 연못, 집 셋, 랜턴 정령 셋 ──
+  {
+    let [px, pz] = [13, 13];
+    p(g.disc, "#a9d4ea", px, 0.02, pz, 4.2, 0.03, 3.4);
+    p(g.disc, "#cfe8f4", px - 1, 0.04, pz - 0.6, 1.6, 0.01, 0.9);
+    for (let k = 0; k < 11; k++) {
+      let a = (k / 11) * Math.PI * 2;
+      p(g.gem, "#9396a9", px + Math.sin(a) * 4.6, 0.32, pz + Math.cos(a) * 3.8, 0.5, 0.55, 0.6, 0, a);
+      p(g.low, "#f4f6fb", px + Math.sin(a) * 4.6, 0.55, pz + Math.cos(a) * 3.8, 0.5, 0.2, 0.55);
+    }
+    thing(px, pz, 4.9, 1, true, 4.5);
+    house(homes, 30.5, 12, -Math.PI / 2, 1);
+    house(homes, 12, 30.5, Math.PI, 0);
+    house(homes, 29, 29, -Math.PI * 0.75, 2);
+    for (let [x, z] of [[23.7, 6], [6, 23.7], [23.7, 16.5]]) spirit(lantern(x, z, face(x, z)));
+    for (let i = 0; i < 2; i++) rock(...free(3, 0.9));
+    bench(px - 5.8, pz + 4.4, -Math.PI * 0.8);
+    bench(...free(3, 0.95, "in"), 0.8);
+    for (let i = 0; i < 6; i++) pine(...free(3, 1.7, "out"), 6 + random() * 2.5);
+    xtree(...free(3, 1.1, "in"));
+    for (let i = 0; i < 2; i++) lamp(...free(3, 0.5));
+    mailbox(...free(3, 0.5, "out"));
+  }
+
+  // ── 가까운 배경 세 겹: 마을 둘레 너머 지붕과 숲(30·60·90%) ──
+  let n = 0;
+  for (let [layer, r0, r1, step] of [[0, 47.5, 49.5, 4.6], [1, 50.5, 52.5, 4.2], [2, 53.5, 55, 3.6]])
+    for (let k = 0, count = Math.round((Math.PI * 2 * r0) / step); k < count; k++) {
+      let a = ((k + random() * 0.5) / count) * Math.PI * 2,
+        r = r0 + random() * (r1 - r0),
+        x = r * Math.sin(a),
+        z = r * Math.cos(a);
+      if (layer < 2 && k % 3 !== 2) {
+        // 담 너머 지붕: 벽과 박공지붕
+        let w = 3 + random() * 1.4,
+          h = 3 + random() * 1.5 + layer;
+        p(g.box, ["#e7d8bd", "#cfe0ef", "#f1d9b5"][n % 3], x, h / 2, z, w, h, w * 0.8, 0, a);
+        p(prism, ["#c8463d", "#3f5f8a", "#4f8a52", "#b8743f"][n % 4], x, h, z, w * 1.1, 1.4, w * 0.9, 0, a + Math.PI / 2);
+        backdrop[layer].push([x, z, w * 0.62, h + 1.6]);
+      } else {
+        let h = 5.5 + random() * 1.5;
+        paperPine(p, x, z, h, n);
+        backdrop[layer].push([x, z, h * 0.35, h]);
+      }
+      n++;
+    }
+  // ── 먼 배경: 산 능선(격자 밖), 북쪽 멀리 검은 구름에 덮인 왕궁(3장 예고) ──
+  paperRidges(p, random, 1.2);
+  {
+    let [wx, wz] = [0, -100];
+    for (let [dx, w, h] of [[0, 10, 40], [-10, 6, 31], [10, 6, 31], [-18, 5, 23], [18, 5, 23]]) {
+      p(g.box, "#4a4458", wx + dx, h / 2, wz, w, h, w);
+      p(g.cone, "#3b3550", wx + dx, h + w * 0.7, wz, w * 0.75, w * 1.4, w * 0.75);
+    }
+    for (let k = 0; k < 14; k++) p(g.low, k % 2 ? "#2d2838" : "#3f3a4e", wx + (k - 6.5) * 4.6, 44 + Math.sin(k * 1.7) * 5, wz + Math.cos(k * 2.3) * 4, 7 + (k % 3) * 2, 3.8, 5);
+  }
+  noonSky(scene);
+
+  scene.add(new T.Mesh(merge(solid), material()));
+  if (glowing.length) scene.add(new T.Mesh(merge(glowing), material({ LIGHT: 1 })));
+  return {
+    obstacles,
+    spawn,
+    face: FACE,
+    inside,
+    spirits,
+    holes: HOLES, // 잉크 맨홀(몬스터가 나오는 곳, paintgame이 몬스터를 띄운다)
+    // 한낮 빛(아트 5장): 따뜻한 흰빛, 하늘색 그림자
+    light: { shadow: "#a9c4e6", lamp: "#fff6e4" },
+    stage: {
+      label: "마을의 색",
+      title: "제2장 · 시간이 멈춘 마을",
+      goal: "마을의 색을 되찾아요",
+      zones: ZONES,
+      view: { pos: [0, 62, 66], target: [0, 0, 0] },
+      min: [-58, -1, -58],
+      cells: [232, 32, 232],
+      things,
+      backdrop,
+      spot,
+    },
+  };
+}

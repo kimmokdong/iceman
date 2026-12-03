@@ -1,0 +1,118 @@
+{
+  "asOf": "2026-12-03",
+  "summary": "개발 PC에서 검증한 그래픽 시제품. 그림체 선택과 학교 기기 확인이 남아 있다.",
+  "phases": [
+    {
+      "id": "make",
+      "name": "광장 제작"
+    },
+    {
+      "id": "review",
+      "name": "시각·성능 검토"
+    }
+  ],
+  "stages": [
+    {
+      "id": "plaza",
+      "phase": "make",
+      "name": "3D 광장과 스타일",
+      "status": "review",
+      "plain": "네 화면을 같은 카메라에서 비교한다.",
+      "done": [
+        {
+          "text": "실제 브라우저 캡처 4종",
+          "met": true
+        },
+        {
+          "text": "시안 반영 후 최종 그림체 확정",
+          "met": false
+        }
+      ],
+      "evidence": [
+        {
+          "label": "혼합형 화면",
+          "ref": "output/playwright/style-3.png"
+        }
+      ],
+      "tasks": [
+        {
+          "id": "look",
+          "name": "그림체 선택",
+          "who": "현승쌤",
+          "status": "review",
+          "steps": [
+            "비교 화면에서 건물의 눈층과 선을 비교한다.",
+            "산책 시점에서 얼굴을 확인한다."
+          ],
+          "pass": "선호 스타일과 수정할 장면 지정"
+        }
+      ]
+    },
+    {
+      "id": "festival",
+      "phase": "make",
+      "name": "군중과 점등식",
+      "status": "review",
+      "plain": "집결과 조명 변화를 광장에서 확인한다.",
+      "evidence": [
+        {
+          "label": "점등식 화면",
+          "ref": "output/playwright/festival.png"
+        }
+      ],
+      "done": [
+        {
+          "text": "점등·불꽃·환호를 실제 마을에서 재생",
+          "met": true
+        }
+      ]
+    },
+    {
+      "id": "device",
+      "phase": "review",
+      "name": "학교 크롬북 성능",
+      "status": "review",
+      "plain": "학교 기기의 33.3 ms 프레임 예산을 점검한다.",
+      "evidence": [
+        {
+          "label": "개발 PC 원시 측정",
+          "ref": "output/playwright/performance.json"
+        }
+      ],
+      "tasks": [
+        {
+          "id": "chromebook",
+          "name": "학교 기기 30초 측정",
+          "who": "학교 기기 담당자",
+          "status": "review",
+          "steps": [
+            "같은 빌드를 학교 기기에서 연다.",
+            "저품질, 혼합형, 300명을 선택한다.",
+            "30초 측정 후 500명과 점등식에서도 반복한다."
+          ],
+          "pass": "프레임 간격, 하위 1%와 장시간 열화 확인"
+        }
+      ]
+    }
+  ],
+  "domains": [],
+  "focus": {
+    "now": [
+      {
+        "title": "네 그림체 비교",
+        "task": "plaza:look",
+        "why": "최종 게임 미술 방향 결정"
+      }
+    ],
+    "next": [
+      {
+        "title": "크롬북 기기 측정",
+        "task": "device:chromebook",
+        "why": "개발 PC와 다른 GPU·열 조건 확인"
+      }
+    ],
+    "problems": [],
+    "blockers": [],
+    "decisions": []
+  }
+}

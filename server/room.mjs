@@ -1,0 +1,487 @@
+// 방 하나(시스템 설계 9-2, 9-3): 명단, 학생 자리, 칠하기 판정(paintcore), 물감 양과 방울, 위치 묶어 보내기.
+// 서버가 정한다: 위치(속도 상한·지도 경계), 발사 허용, 완성·배경 판정, 물감 양, 방울 줍기와 다시 생기기.
+import { randomBytes, randomInt } from "node:crypto";
+import { deflateSync } from "node:zlib";
+import { paintCore } from "../paintcore.js";
+import * as map1 from "../stage1map.js";
+import * as map2 from "../stage2map.js";
+import * as P from "../protocol.js";
+import { chapterFlow } from "../flow.js";
+import { CUTS } from "../cutscenes.js";
+import { mobSim, MOB } from "../mobsim.js";
+
+const MAPS = { 1: map1, 2: map2 }; // 장 번호 → 지도 모양(걸을 곳, 출발점, 방울 자리, 웅덩이·맨홀)
+
+const L = P.LIMITS,
+  MAX_DROPS = 45,
+  RESPAWN = 6, // 주운 방울이 다른 곳에 다시 생기기까지(초)
+  STARVE = 10, // 물감 3 아래로 이만큼(초) 지나면 6을 준다
+  SPEED = 6.5, // 걷기 3, 달리기 5, 터치 4 + 지연 여유(m/s)
+  REACH = L.range + 8, // 카메라가 눈사람 뒤 약 3m + 지연 중 걸음
+  PUDDLE_HP = 3, // 잠든 잉크 웅덩이: 이만큼 맞으면 터진다(PRD 10장)
+  PUDDLE_BACK = 45; // 터진 웅덩이가 다시 차오르기까지(초)
+
+// 연사 판정: 순간 간격 대신 들통(0.2초에 1발씩 차고 6발까지 담김). 와이파이가 1초쯤 멈췄다 몰려 도착한 발도 받는다.
+const BURST = 6;
+function credit(seat, now) {
+  seat.credit = Math.min(BURST, seat.credit + (now - seat.creditAt) / (L.cooldown * 1000));
+  seat.creditAt = now;
+  return seat.credit;
+}
+
+export class Room {
+  constructor({ code, cls, names, bakes, onEmpty }) {
+    this.code = code;
+    this.cls = cls;
+    this.seed = randomInt(1, 2 ** 31);
+    this.teacherToken = randomBytes(16).toString("hex");
+    this.teacher = null;
+    this.locked = false;
+    this.phase = "wait"; // wait 대기 → play 장 → cut 장 전환 컷신 → (다음 장이 있으면 play, 없으면 next 다음 장 삽화)
+    this.cut = null; // 지금 컷신 {id, at(서버 ms)}
+    this.paused = false;
+    this.seats = names.map((name, id) => ({ id, name, token: null, look: null, ws: null, x: 0, z: 0, yaw: Math.PI, pitch: 0, act: 0, ammo: L.start, lastNo: 0, credit: BURST, creditAt: 0, starve: 0 }));
+    this.bakes = bakes; // 장 번호 → 구운 표면 격자
+    this.drops = Array.from({ length: MAX_DROPS + P.BONUS }, (_, i) => ({ x: 0, z: 0, on: false, wait: 0, bonus: i >= MAX_DROPS }));
+    this.setChapter(1);
+    this.onEmpty = onEmpty;
+    this.emptyTimer = null;
+    this.ticks = 0;
+    this.stats = { in: 0, out: 0, tickMs: 0, tickMax: 0, n: 0 };
+    this.teacherDirty = true;
+    this.checkEmpty();
+  }
+
+  // 장 하나의 판(설계 3장): 칠하기 격자·흐름·방울·웅덩이(1장)·몬스터(2장)를 새로 만든다.
+  setChapter(n) {
+    const bake = this.bakes[n],
+      map = MAPS[n];
+    this.n = n;
+    this.map = map;
+    this.core = paintCore({ min: bake.min, cells: bake.cells, occ: bake.occ, things: bake.things, backdrop: bake.backdrop, zones: bake.zones });
+    this.obstacles = bake.obstacles ?? [];
+    let tree = map.TREE ? this.core.things.findIndex((t) => Math.hypot(t.x - map.TREE[0], t.z - map.TREE[1]) < 0.5) : -1;
+    this.flow = chapterFlow({ core: this.core, finale: tree >= 0 ? tree : null });
+    this.batch = []; // 다음 묶음에 보낼 칠하기 사건(빼앗기는 번호 MOB.id)
+    this.recent = []; // 최근 2초 발(스냅숏에 넣어 번지는 중인 것까지 맞춘다)
+    this.hits = []; // 최근 1초 맞은 자리(함께 쏘기 판정)
+    this.combos = []; // 최근 터진 자리(쉬는 시간)
+    for (let d of this.drops) Object.assign(d, { on: false, wait: 0 });
+    this.puddles = (map.PUDDLES ?? []).map(([x, z]) => ({ x, z, hp: PUDDLE_HP, wait: 0 }));
+    this.mobs = map.HOLES ? mobSim({ core: this.core, holes: map.HOLES, inside: map.inside, obstacles: this.obstacles }) : null;
+    this.mobsShown = false;
+    this.dropsDirty = true;
+  }
+  // 장 전환 컷신이 끝났다: 다음 장이 구워져 있으면 모두 그 장 출발점으로(물감은 이어지되 최소 15, PRD 7-4), 없으면 next.
+  afterCut() {
+    let n = this.n + 1;
+    if (!this.bakes[n] || !MAPS[n]) return this.setPhase("next");
+    this.setChapter(n);
+    this.cut = null;
+    this.phase = "play";
+    for (let s of this.seats) if (s.token) this.spawnAt(s), (s.ammo = Math.max(L.start, s.ammo)), (s.starve = 0);
+    for (let s of this.online()) this.send(s.ws, this.welcome(s)), this.sendSnapshot(s);
+    this.teacherDirty = true;
+    if (this.teacher) this.sendTeacher(true);
+  }
+  spawnAt(seat) {
+    let [x, z] = this.map.spawn;
+    Object.assign(seat, { x: x + (Math.random() - 0.5) * 6, z: z - Math.random() * 3 });
+  }
+
+  // ── 보내기 ──
+  send(ws, msg) {
+    if (!ws || ws.readyState !== 1) return;
+    let data = typeof msg === "string" || msg instanceof ArrayBuffer || ArrayBuffer.isView(msg) ? msg : JSON.stringify(msg);
+    this.stats.out += data.byteLength ?? data.length;
+    ws.send(data);
+  }
+  online = () => this.seats.filter((s) => s.ws);
+  broadcast(msg, except) {
+    let data = typeof msg === "object" && !(msg instanceof ArrayBuffer) ? JSON.stringify(msg) : msg;
+    for (let s of this.seats) if (s.ws && s !== except) this.send(s.ws, data);
+  }
+  peers = () => this.seats.filter((s) => s.token).map((s) => ({ id: s.id, name: s.name, look: s.look, online: !!s.ws }));
+
+  // 빈 방: 선생님과 학생이 모두 나가고 10분 뒤 지운다.
+  checkEmpty() {
+    if (this.closed) return;
+    let empty = !this.teacher && !this.seats.some((s) => s.ws);
+    if (empty && !this.emptyTimer) this.emptyTimer = setTimeout(() => this.onEmpty(this), L.emptyMs);
+    if (!empty && this.emptyTimer) clearTimeout(this.emptyTimer), (this.emptyTimer = null);
+  }
+
+  // ── 선생님 ──
+  attachTeacher(ws) {
+    if (this.teacher && this.teacher !== ws) this.send(this.teacher, { t: "replaced" }), this.teacher.close();
+    this.teacher = ws;
+    this.checkEmpty();
+    this.sendTeacher(true);
+  }
+  detach(ws) {
+    if (this.teacher === ws) this.teacher = null;
+    for (let s of this.seats)
+      if (s.ws === ws) {
+        s.ws = null;
+        this.broadcast({ t: "peers", list: this.peers() });
+      }
+    this.teacherDirty = true;
+    this.checkEmpty();
+  }
+  sendTeacher(now = false) {
+    if (!this.teacher || (!now && !this.teacherDirty)) return;
+    this.teacherDirty = false;
+    let core = this.core;
+    this.send(this.teacher, {
+      t: "room",
+      code: this.code,
+      token: this.teacherToken,
+      cls: this.cls,
+      names: this.seats.map((s) => s.name),
+      taken: this.seats.map((s) => !!s.token),
+      online: this.seats.map((s) => !!s.ws),
+      locked: this.locked,
+      phase: this.phase,
+      chapter: this.n,
+      paused: this.paused,
+      cut: this.cut, // 선생님 화면이 내레이션 자막을 같은 시각으로 띄운다
+      progress: core.progress(),
+      zoneNames: core.zones.every((z) => typeof z === "string") ? core.zones : null,
+      zones: core.zones.map((_, z) => {
+        let list = core.things.filter((t) => t.zone === z);
+        return list.length ? list.filter((t) => t.done).length / list.length : 1;
+      }),
+    });
+  }
+  teacherMessage(m) {
+    if (m.t === "lock") this.locked = !!m.v;
+    else if (m.t === "start" && this.phase === "wait") {
+      this.phase = "play";
+      this.broadcast({ t: "phase", phase: this.phase });
+    } else if (m.t === "pause") {
+      this.paused = !!m.v;
+      this.broadcast({ t: "pause", v: this.paused });
+    } else if ((m.t === "fill" || m.t === "next") && this.phase === "play") {
+      // 남은 곳 채우기·다음 장으로(PRD 8-4): 남은 물체를 번지며 채우면 100%라 바로 장 전환으로 간다(1·2장). 일시정지 중이어도.
+      this.judged(this.flow.fillRest());
+      this.judged(this.flow.update(0));
+    }
+    else if (m.t === "skip" && this.phase === "cut") {
+      this.cut.skipped = true; // 늦게 들어온·다시 붙은 학생은 끝 상태로
+      this.broadcast({ t: "cutsceneSkip" });
+      this.afterCut();
+    }
+    else if (m.t === "stats") return this.send(this.teacher, { t: "stats", digest: this.core.digest(), done: this.core.things.filter((t) => t.done).map((t) => t.index), busy: this.core.busy() });
+    this.teacherDirty = true;
+  }
+
+  // ── 학생 입장 ── 토큰이 맞으면 같은 자리로 돌아온다(재접속). 아니면 명단을 보낸다.
+  join(ws, token) {
+    let seat = token && this.seats.find((s) => s.token === token);
+    if (seat) return this.enter(ws, seat);
+    if (token) return this.send(ws, { t: "error", why: "stale" }); // 같은 번호의 다른(새) 방: 남의 반 명단을 보여 주지 않는다
+    if (this.locked) return this.send(ws, { t: "error", why: "locked" });
+    if (this.seats.every((s) => s.token)) return this.send(ws, { t: "error", why: "full" });
+    this.send(ws, { t: "roster", code: this.code, cls: this.cls, names: this.seats.map((s) => s.name), taken: this.seats.map((s) => !!s.token) });
+    return null;
+  }
+  pick(ws, id, look) {
+    let seat = this.seats[id];
+    if (!Number.isInteger(id) || !seat) return this.send(ws, { t: "error", why: "bad" });
+    if (seat.token || this.locked) {
+      this.send(ws, { t: "error", why: seat.token ? "taken" : "locked" });
+      return this.join(ws, null); // 그사이 남이 골랐으면 명단을 다시 보여 준다
+    }
+    seat.token = randomBytes(16).toString("hex");
+    seat.look = P.cleanLook(look);
+    this.spawnAt(seat);
+    seat.ammo = L.start;
+    return this.enter(ws, seat);
+  }
+  enter(ws, seat) {
+    if (seat.ws && seat.ws !== ws) this.send(seat.ws, { t: "replaced" }), seat.ws.close(); // 같은 이름은 연결 하나
+    seat.ws = ws;
+    seat.moveAt = Date.now();
+    this.checkEmpty();
+    this.teacherDirty = true;
+    this.send(ws, this.welcome(seat));
+    this.sendSnapshot(seat);
+    this.broadcast({ t: "peers", list: this.peers() }, seat);
+    return seat;
+  }
+  welcome(seat) {
+    return {
+      t: "welcome",
+      code: this.code,
+      cls: this.cls,
+      id: seat.id,
+      name: seat.name,
+      token: seat.token,
+      look: seat.look,
+      seed: this.seed,
+      phase: this.phase,
+      chapter: this.n,
+      paused: this.paused,
+      ammo: seat.ammo,
+      lastNo: seat.lastNo,
+      pos: [seat.x, seat.z],
+      peers: this.peers(),
+      drops: this.dropList(),
+      puddles: this.puddles.map((p) => p.hp),
+      mobs: this.mobList(),
+      holes: this.mobs?.open ?? [],
+      flow: this.flow.step(),
+      cut: this.cut,
+      time: Date.now(),
+    };
+  }
+  mobList = () => (this.mobs ? this.mobs.slots.flatMap((m, i) => (m ? [[i, Math.round(m.x * 100) / 100, Math.round(m.z * 100) / 100, m.hp]] : [])) : []);
+  // 스냅숏: 표면 칸 값 + 최근 2초 발. 늦게 들어온 학생과 재접속이 같은 그림에서 시작한다(설계 9-6).
+  // 거절된 발이 이미 학생 화면에 번졌을 때도 다시 보낸다(resync, 자리마다 3초에 한 번까지).
+  sendSnapshot(seat, again = false) {
+    let now = Date.now();
+    if (again && now - (seat.syncAt ?? 0) < 3000) return;
+    seat.syncAt = now;
+    this.flush(); // 아직 안 보낸 사건이 스냅숏 값과 두 번 겹치지 않게(빼앗기는 두 번 하면 그림이 달라진다)
+    let packed = deflateSync(P.packSnapshot(this.core.snapshot(), this.recent.map((r) => (r.id === P.COMBO.id ? [r.cell, r.seed, now - r.t, 1] : [r.cell, r.seed, now - r.t])))),
+      out = new Uint8Array(1 + packed.length);
+    out[0] = P.SNAP;
+    out.set(packed, 1);
+    this.send(seat.ws, out);
+  }
+
+  // ── 학생 메시지 ──
+  move(seat, p) {
+    if (!p || this.phase === "cut") return; // 장 전환 컷신 중에는 학생 화면이 아직 지난 장 자리를 보낸다
+    let now = Date.now(),
+      dt = Math.min(1, (now - seat.moveAt) / 1000);
+    seat.moveAt = now;
+    let d = Math.hypot(p.x - seat.x, p.z - seat.z);
+    // 너무 빠르거나 지도 밖이면 서버 자리로 되돌린다(학생 화면을 당긴다).
+    if (d > SPEED * dt + 0.6 || !this.map.inside(p.x, p.z)) return this.send(seat.ws, { t: "fix", x: seat.x, z: seat.z });
+    Object.assign(seat, { x: p.x, z: p.z, yaw: p.yaw, pitch: p.pitch, act: p.act });
+  }
+  // mob: 1장은 웅덩이 번호, 2장은 몬스터 칸 번호(그때 cell은 -1). 물감은 똑같이 하나 쓴다.
+  shot(seat, no, cell, mob) {
+    let core = this.core,
+      now = Date.now(),
+      why = null;
+    if (this.phase !== "play" || this.paused) why = "phase";
+    else if (!Number.isInteger(no) || no <= seat.lastNo) why = "order";
+    else if (credit(seat, now) < 1) why = "fast"; // 평균 초당 5발
+    else if (seat.ammo <= 0) why = "ammo";
+    else if (mob !== undefined) {
+      let p = Number.isInteger(mob) && (this.mobs ? this.mobs.slots[mob] : this.puddles[mob]);
+      if (!p || p.hp <= 0) why = "mob";
+      else if (Math.hypot(p.x - seat.x, p.z - seat.z) > REACH) why = "far";
+    } else if (!Number.isInteger(cell) || cell < 0 || cell >= core.occ.length || !core.occ[cell]) why = "cell";
+    else if (this.flow.held(cell)) why = "sleep"; // 큰 나무는 마무리 때 다 같이
+    else {
+      let [x, , z] = core.centre(cell);
+      if (Math.hypot(x - seat.x, z - seat.z) > REACH) why = "far";
+    }
+    if (why) return this.send(seat.ws, { t: "reject", no, why, ammo: seat.ammo, lastNo: seat.lastNo });
+    seat.lastNo = no;
+    seat.credit--;
+    seat.ammo--;
+    if (mob !== undefined) return this.mobs ? this.hitMob(mob, seat) : this.poke(mob, seat);
+    let seed = P.shotSeed(this.seed, seat.id, no),
+      f = core.hit(cell, seed);
+    let e = { id: seat.id, cell, seed, t: now, f };
+    this.batch.push(e);
+    this.recent.push(e);
+    this.together(seat, cell, seed, now);
+  }
+  // 함께 쏘기: 이 발 둘레 3m 안에서 1초 안에 맞힌 학생이 3명 이상이면 터진다. 쓴 발은 지워 같은 발로 두 번 터지지 않는다.
+  // 누가 몇 번 했는지는 남기지 않는다(PRD 7-6).
+  together(seat, cell, seed, now) {
+    const C = P.COMBO,
+      [x, y, z] = this.core.centre(cell);
+    this.hits.push({ id: seat.id, x, y, z, t: now });
+    while (this.hits[0].t < now - C.window) this.hits.shift();
+    let group = this.hits.filter((h) => Math.hypot(h.x - x, h.y - y, h.z - z) <= C.near),
+      ids = [...new Set(group.map((h) => h.id))];
+    if (ids.length < C.need) return;
+    this.combos = this.combos.filter((c) => c.t > now - C.rest * 1000);
+    if (this.combos.some((c) => Math.hypot(c.x - x, c.y - y, c.z - z) < C.apart)) return;
+    this.combos.push({ x, y, z, t: now });
+    this.hits = this.hits.filter((h) => !group.includes(h));
+    let big = { id: C.id, cell, seed: (seed ^ 0x5bd1e995) >>> 0, t: now };
+    big.f = this.core.hit(cell, big.seed, C.reach, C.spread);
+    this.batch.push(big);
+    this.recent.push(big);
+    this.broadcast({ t: "combo", cell, ids });
+  }
+
+  // ── 잠든 잉크 웅덩이(PRD 10장): 공격하지 않는다. 3번 맞으면 터지며 방울 2개, 45초 뒤 다시 차오른다 ──
+  poke(i, seat) {
+    let p = this.puddles[i];
+    p.hp--;
+    if (p.hp === 0) {
+      p.wait = PUDDLE_BACK;
+      // 웅덩이 양옆에 방울 둘(웅덩이 번호로 칸이 정해진다)
+      this.bonusDrops(i, [p.x, p.z]);
+    }
+    this.broadcast({ t: "puddle", i, hp: p.hp, by: seat.id });
+  }
+  // 웅덩이·몬스터 번호 i의 방울 두 칸을 그 자리 양옆에(지도 안으로)
+  bonusDrops(i, at) {
+    P.puddleDrops(at).forEach(([x, z], k) => {
+      if (!this.map.inside(x, z)) [x, z] = at;
+      Object.assign(this.drops[MAX_DROPS + i * 2 + k], { x, z, on: true });
+    });
+    this.dropsDirty = true;
+  }
+
+  // ── 잉크 몬스터(2장, PRD 7-5): 3번 맞히면 정화되어 방울 2개 ──
+  hitMob(i, seat) {
+    let r = this.mobs.hit(i);
+    if (!r) return;
+    if (r.hp <= 0) this.bonusDrops(i, [r.x, r.z]);
+    this.broadcast({ t: "mob", i, hp: r.hp, x: Math.round(r.x * 100) / 100, z: Math.round(r.z * 100) / 100, by: seat.id });
+  }
+  updateMobs(dt) {
+    let r = this.mobs.update(dt, this.online().length),
+      now = Date.now();
+    for (let d of r.drains) {
+      this.batch.push({ id: MOB.id, cell: d.cell, seed: d.seed, t: now });
+      // 끝 상태로 마친 번짐은 스냅숏 값에 이미 들었다: 최근 발 목록에서 빼야 늦게 들어온 학생이 빼앗긴 자리를 다시 칠하지 않는다
+      if (d.near) this.recent = this.recent.filter((e) => !e.f || !e.f.cells.some((c) => d.near.has(c)));
+    }
+    if (r.holes) this.broadcast({ t: "holes", open: this.mobs.open });
+  }
+  updatePuddles(dt) {
+    this.puddles.forEach((p, i) => {
+      if (p.hp > 0 || (p.wait -= dt) > 0) return;
+      p.hp = PUDDLE_HP;
+      this.broadcast({ t: "puddle", i, hp: p.hp });
+    });
+  }
+
+  // ── 물감 방울(PRD 7-4): 인원 × 1.5개, 주운 자리는 6초 뒤 다른 곳에 ──
+  place(d) {
+    for (let tries = 0; tries < 50; tries++) {
+      [d.x, d.z] = this.map.spot();
+      if (this.obstacles.every(([ox, oz, r]) => Math.hypot(d.x - ox, d.z - oz) > r + 0.6)) break;
+    }
+    d.on = true;
+    d.wait = 0;
+    this.dropsDirty = true;
+  }
+  dropList = () => this.drops.map((d) => (d.on ? [Math.round(d.x * 100) / 100, Math.round(d.z * 100) / 100] : 0));
+  updateDrops(dt) {
+    let want = Math.min(MAX_DROPS, Math.ceil(this.online().length * (this.map.DROP_RATE ?? 1.5)));
+    this.drops.forEach((d, i) => {
+      if (d.bonus) return;
+      if (i >= want) {
+        if (d.on || d.wait) (d.on = false), (d.wait = 0), (this.dropsDirty = true);
+        return;
+      }
+      if (!d.on && (d.wait -= dt) <= 0) this.place(d);
+    });
+    if (this.phase !== "play") return;
+    for (let s of this.online()) {
+      for (let d of this.drops)
+        if (d.on && s.ammo < L.carry && Math.hypot(d.x - s.x, d.z - s.z) < 1.4) {
+          let before = s.ammo;
+          s.ammo = Math.min(L.carry, s.ammo + L.pick);
+          d.on = false;
+          d.wait = d.bonus ? 0 : RESPAWN;
+          this.dropsDirty = true;
+          this.send(s.ws, { t: "ammo", n: s.ammo, gained: s.ammo - before, lastNo: s.lastNo, at: [d.x, d.z] });
+        }
+      // 교착 방지: 3 아래로 10초 넘으면 요정이 6을 나눠 준다
+      s.starve = s.ammo < 3 && !this.paused ? s.starve + dt : 0;
+      if (s.starve > STARVE) {
+        s.starve = 0;
+        s.ammo += 6;
+        this.send(s.ws, { t: "ammo", n: s.ammo, gained: 6, lastNo: s.lastNo, gift: true });
+      }
+    }
+  }
+
+  // 서버 틱(초당 20번). 위치·칠하기 묶음은 두 틱(100ms)마다.
+  tick(dt) {
+    let t0 = performance.now(),
+      core = this.core;
+    core.step(dt, 4);
+    let events = core.judge();
+    if (this.phase === "play" && !this.paused) events.push(...this.flow.update(dt));
+    this.judged(events);
+    if (this.mobs && this.phase === "play" && !this.paused && this.online().length) this.updateMobs(dt); // 아무도 없으면 몬스터도 쉰다
+    this.updateDrops(dt);
+    this.updatePuddles(dt);
+    this.updateCut();
+    if (this.dropsDirty) {
+      this.dropsDirty = false;
+      this.broadcast({ t: "drops", list: this.dropList() });
+    }
+    if (++this.ticks % 2 === 0) {
+      let on = this.online();
+      if (on.length) this.broadcast(P.encodePlayers(on));
+      this.flush();
+      let cut = Date.now() - 2000;
+      while (this.recent.length && this.recent[0].t < cut) this.recent.shift();
+    }
+    // 몬스터 자리(초당 5번). 다 사라지면 빈 목록을 한 번 보낸다.
+    if (this.mobs && this.ticks % 4 === 0) {
+      let list = this.mobList();
+      if (list.length || this.mobsShown) this.broadcast({ t: "mobs", l: list });
+      this.mobsShown = list.length > 0;
+    }
+    if (this.ticks % 10 === 0) this.sendTeacher(); // 선생님 화면은 바뀐 것이 있을 때 초당 2번까지
+    let ms = performance.now() - t0;
+    this.stats.tickMs += ms;
+    this.stats.tickMax = Math.max(this.stats.tickMax, ms);
+    this.stats.n++;
+  }
+
+  // 쌓인 칠하기·빼앗기 사건을 지금 보낸다
+  flush() {
+    if (!this.batch.length) return;
+    this.broadcast(P.encodePaint(Date.now(), this.batch));
+    this.batch = [];
+  }
+  // 판정·흐름 사건을 모두에게. 흐름 사건(guide, finale, auto, clear)은 그대로 보낸다.
+  // 먼저 쌓인 칠하기 묶음을 보낸다: 학생 화면이 완성(채움)과 빼앗기를 서버와 같은 차례로 적용해야 같은 그림이 된다.
+  judged(events) {
+    if (events.length) this.flush();
+    for (let e of events) {
+      if (e.t) {
+        this.broadcast(e);
+        if (e.t === "clear") this.startCut(`ch${this.n}end`);
+      } else this.broadcast(e.type === "backdrop" ? { t: "backdrop", tier: e.tier } : { t: "thing", i: e.thing.index, done: e.type === "done" });
+      this.teacherDirty = true;
+    }
+  }
+
+  // 장 전환 컷신(설계 6-2): 모든 화면이 같은 서버 시각에 시작한다(0.5초 뒤). 끝나면 next.
+  setPhase(p) {
+    this.phase = p;
+    this.broadcast({ t: "phase", phase: p });
+    this.teacherDirty = true;
+  }
+  startCut(id) {
+    if (this.phase !== "play") return;
+    this.cut = { id, at: Date.now() + 500 };
+    this.mobs?.clear(); // 몬스터는 마무리 번짐에 씻겨 사라진다
+    this.setPhase("cut");
+    this.broadcast({ t: "cutscene", ...this.cut });
+    if (this.teacher) this.sendTeacher(true);
+  }
+  updateCut() {
+    if (this.phase === "cut" && Date.now() > this.cut.at + CUTS[this.cut.id].dur * 1000) this.afterCut();
+  }
+
+  // 선생님 연결은 닫지 않는다(만들기 화면으로 돌아가 같은 연결로 새 방을 연다)
+  close() {
+    if (this.closed) return;
+    this.closed = true;
+    this.broadcast({ t: "closed" });
+    if (this.teacher) this.send(this.teacher, { t: "closed" });
+    clearTimeout(this.emptyTimer);
+    this.emptyTimer = null;
+    for (let s of this.seats) s.ws?.close();
+    this.teacher = null;
+  }
+}

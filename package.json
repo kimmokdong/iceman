@@ -1,0 +1,22 @@
+{
+  "name": "white-christmas",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "vite build",
+    "dashboard": "node .claude/skills/game-development-director/scripts/director.mjs build --open",
+    "bake": "node tools/bake.mjs",
+    "paintcheck": "node tools/paintcheck.mjs",
+    "server": "node --max-old-space-size=128 server/index.mjs",
+    "bots": "node tools/bots.mjs"
+  },
+  "dependencies": {
+    "three": "0.180.0",
+    "ws": "^8.23.1"
+  },
+  "devDependencies": {
+    "playwright-core": "1.56.1",
+    "vite": "6.4.1"
+  }
+}

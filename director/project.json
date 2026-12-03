@@ -1,0 +1,57 @@
+{
+  "engine": "1",
+  "game": {
+    "title": "WHITE CHRISTMAS",
+    "genre": "3D 축제 광장 그래픽 연구",
+    "concept": "눈사람들이 모여 크리스마스 트리에 불을 밝히는 동화 마을",
+    "goal": "저사양 크롬북에서 30 FPS와 그림체 가독성을 검증한다.",
+    "audience": "초등학생과 교사",
+    "fun": [
+      "동화책 속 마을 산책",
+      "수백 명의 동시 점등식"
+    ],
+    "status": "그래픽 프로토타입 검토"
+  },
+  "assets": {
+    "roots": [
+      "public/assets"
+    ],
+    "scan": [
+      "world.js",
+      "assets.js"
+    ],
+    "exclude": [],
+    "limits": {
+      "sizeKB": {
+        "model": 2048
+      },
+      "triangles": 50000
+    }
+  },
+  "links": [
+    {
+      "label": "별빛 광장 열기",
+      "href": "http://127.0.0.1:5178"
+    }
+  ],
+  "testing": {
+    "budgets": {
+      "defaultSec": 335,
+      "sameFailureLimit": 3,
+      "logKB": 140,
+      "tailLines": 26
+    },
+    "always": [],
+    "rules": [
+      {
+        "when": [
+          "^(crowd|art|world|main|motion)\\.js"
+        ],
+        "kind": "browser",
+        "cmd": "node verify.mjs",
+        "budgetSec": 335,
+        "why": "같은 월드의 스타일 및 인원 비교"
+      }
+    ]
+  }
+}

@@ -1,0 +1,6 @@
+node_modules/
+dist/
+*.blend1
+server/secret.json
+output/
+.claude/settings.local.json
