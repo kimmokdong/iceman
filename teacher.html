@@ -19,7 +19,12 @@
       <button class="big" name="make" type="button">방 만들기</button>
     </main>
     <main id="room" hidden>
-      <header class="bar"><b class="title"></b><span class="online"></span><button name="close" type="button">방 닫기</button></header>
+      <header class="bar">
+        <b class="title"></b>
+        <label class="clsEdit">학급 이름<input name="clsName" maxlength="20" placeholder="예: 4학년 2반" autocomplete="off" /></label>
+        <button name="clsSave" type="button">바꾸기</button>
+        <span class="online"></span><button name="close" type="button">방 닫기</button>
+      </header>
       <section class="wait">
         <p>교실 화면을 보고 방 번호를 넣어요</p>
         <div class="code" aria-label="방 번호"></div>
@@ -34,6 +39,8 @@
         <div class="cutTitle">장 전환 중이에요. 자막을 읽어 주세요.</div>
         <p class="narration" aria-live="polite"></p>
       </section>
+      <p class="sceneName" hidden></p>
+      <div class="lightCount" role="timer" hidden></div>
       <ul class="roster" aria-label="입장 현황"></ul>
       <footer class="buttons">
         <button class="big" name="lock" type="button">입장 잠금</button>
@@ -43,6 +50,12 @@
         <button class="big" name="fill" type="button">남은 곳 채우기</button>
         <button class="big" name="next" type="button">다음 장으로</button>
         <button class="big" name="skip" type="button">컷신 건너뛰기</button>
+        <button class="big" name="countdown" type="button" hidden>카운트다운 시작</button>
+        <button class="big" name="festival" value="5" type="button">5분</button>
+        <button class="big" name="festival" value="10" type="button">10분</button>
+        <button class="big" name="festival" value="0" type="button">자유</button>
+        <button class="big" name="ending" type="button">엔딩</button>
+        <button class="big" name="photo" type="button">사진 내려받기</button>
       </footer>
     </main>
     <p id="netState" class="netState" hidden>서버와 다시 연결하는 중…</p>

@@ -187,15 +187,15 @@ export function giftBox(x, z, face = 0, color = "#c8463d") {
 }
 
 // 깨어나기·반응 돌리기. things는 칠하기 공유 모듈의 물체 목록(자리로 짝을 짓는다).
-export function spiritLife(list, { camera, things }) {
+export function spiritLife(list, { camera, things, awake = false }) {
   const bubbles = document.createElement("div"),
     v = new T.Vector3();
   bubbles.id = "spiritBubbles";
   document.body.append(bubbles);
   for (let s of list) {
     s.thing = things.find((t) => Math.abs(t.x - s.x) < 0.01 && Math.abs(t.z - s.z) < 0.01) ?? null;
-    s.wake = 0; // 0 잠듦 → 1 깨어남
-    s.t = 0; // 깬 뒤 지난 시간
+    s.wake = awake ? 1 : 0; // 0 잠듦 → 1 깨어남
+    s.t = awake ? 2 : 0;
     s.base = s.root.rotation.y;
     s.said = -99;
     s.bubble = document.createElement("span");
@@ -210,10 +210,10 @@ export function spiritLife(list, { camera, things }) {
     wakeNow(s) {
       s.wake = 1;
     },
-    update(dt, me) {
+    update(dt, me, cheer = false) {
       clock += dt;
       for (let s of list) {
-        let on = s.thing?.done ?? false;
+        let on = awake || s.thing?.done;
         s.wake = Math.max(0, Math.min(1, s.wake + (on ? dt / 0.6 : -dt / 0.6)));
         for (let u of mats(s)) u.value = s.wake;
         s.open.visible = s.wake > 0.5;
@@ -255,6 +255,7 @@ export function spiritLife(list, { camera, things }) {
           s.mouth.scale.set(0.35 + yawn * 0.2, 0.05 + yawn * 0.4, 0.05);
           s.root.scale.set(1, 1 + hop * 0.04, 1);
         }
+        if (cheer) s.root.position.y += Math.max(0, Math.sin(clock * 6 + s.x)) * .55;
         s.root.scale.y = s.kind === "tree" ? s.root.scale.y : 1 + (hop ? -0.08 * Math.sin(t * 15) : 0);
         // 다가가면 한 줄 말(2~3m 안, 20초에 한 번)
         let near = me && Math.hypot(me.x - s.x, me.z - s.z) < (s.kind === "tree" ? 9 : 3);

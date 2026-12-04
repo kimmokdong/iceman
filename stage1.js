@@ -52,6 +52,8 @@ export async function buildForest(scene) {
   const solid = [],
     random = rng(1201),
     p = (...a) => part(solid, ...a),
+    far = [], // 칠할 수 없는 배경(옅은 밑그림으로 그린다)
+    bp = (...a) => part(far, ...a),
     obstacles = [], // 부딪히는 원기둥 [x, z, 반지름, 높이]
     things = [], // 진행에 들어가는 칠할 물체 [x, z, 반지름, 높이, 구역]
     backdrop = [[], [], []], // 30·60·90%에 물드는 가까운 배경 세 겹
@@ -335,14 +337,14 @@ export async function buildForest(scene) {
       let a = ((k + random() * 0.6) / count) * Math.PI * 2,
         [x, z] = polar(a, r0 + random() * (r1 - r0)),
         h = 6 + random() * 3.5 + layer * 1.2;
-      paperPine(p, x, z, h, n++);
+      paperPine(bp, x, z, h, n++);
       backdrop[layer].push([x, z, h * 0.35, h]);
     }
   // ── 먼 배경: 산 능선(격자 밖, 장 전환 지평선 물결로 물든다) ──
-  paperRidges(p, random);
+  paperRidges(bp, random);
   dawnSky(scene);
 
-  scene.add(new T.Mesh(merge(solid), material()));
+  scene.add(new T.Mesh(merge(solid), material()), new T.Mesh(merge(far), material({ BACKDROP: 1 })));
   return {
     obstacles,
     spawn,
@@ -354,6 +356,7 @@ export async function buildForest(scene) {
     light: { shadow: "#b8b0e0", lamp: "#e6eeff" },
     stage: {
       label: "숲의 색",
+      strip: 1, // 진행 띠 원화 public/assets/ui/strip-1-*.png
       title: "제1장 · 색을 잃어버린 겨울 숲",
       goal: "숲의 색을 되찾아요",
       zones: ZONES, // 물체마다 구역 번호(things의 다섯째 값)

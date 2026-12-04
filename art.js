@@ -45,7 +45,11 @@ export const uni = Object.fromEntries(
     clock: 0,
     gesture: 0,
     ceremony: 1,
+    nightVillage: 0,
+    plazaDim: 0,
+    goldenReach: -8,
     village: 1, // 별빛 광장 전용 바닥 무늬·가로등 빛 웅덩이. 다른 장에서는 0
+    pools: 1, // 원점 둘레 따뜻한 빛 웅덩이 세기(프롤로그 책상 장면은 0: 원점에 놓인 작은 책상이 온통 노래진다)
     // 색 되찾기 격자(paintgame.js가 채운다). 기본값은 1칸짜리 "모두 칠해짐"이라 게임 밖에서는 평소처럼 보인다.
     paint: Object.assign(new T.Data3DTexture(new Uint8Array([255]), 1, 1, 1), { format: T.RedFormat, needsUpdate: true }),
     paintMin: new T.Vector3(-1, -1, -1),
@@ -91,6 +95,7 @@ const fragment = `
 varying vec3 vColor,vN,vP; varying float vDepth;
 varying vec2 vBake; uniform float baked,matcap; uniform float mode,bands,soft,sat,rim,ao,lux,glow,ceremony,clock,village;
 uniform vec3 shadow,ink,lamp;
+uniform float nightVillage,plazaDim,goldenReach,pools;
  #ifndef FIGURE
 uniform sampler3D paint; uniform vec3 paintMin,paintSize; uniform float farFill;
  #ifdef SPIRIT
@@ -127,7 +132,7 @@ void main(){
  if(mode!=4.) c+=vec3(.86,.69,.49)*matcap*pow(max(0.,dot(vn,normalize(vec3(-.36,.58,.72)))),12.);
  if(mode!=4.) c+=vec3(.15,.17,.29)*rim*pow(1.-max(dot(n,normalize(cameraPosition-vP)),0.),3.);
  }
- float pool=exp(-.047*dot(vP.xz,vP.xz))+exp(-.22*dot(vP.xz-vec2(-8.1,4.9),vP.xz-vec2(-8.1,4.9)))+exp(-.22*dot(vP.xz-vec2(9.,1.9),vP.xz-vec2(9.,1.9)));
+ float pool=pools*(exp(-.047*dot(vP.xz,vP.xz))+exp(-.22*dot(vP.xz-vec2(-8.1,4.9),vP.xz-vec2(-8.1,4.9)))+exp(-.22*dot(vP.xz-vec2(9.,1.9),vP.xz-vec2(9.,1.9))));
  #ifndef FIGURE
  if(village>.5 && vP.y<.38 && n.y>.996 && dot(vP.xz,vP.xz)<225.){
  vec2 pavement=vP.xz*vec2(.76,1.04);pavement.x+=.5*mod(floor(pavement.y),2.);
@@ -165,6 +170,22 @@ void main(){
  float lit=smoothstep(delay,delay+.11,ceremony);
  c=mix(vColor*.095,vColor*(1.+glow*.42)*vec3(1.12,.82,.69),lit);
  #endif
+ if(nightVillage>0.){
+ float d=length(vP.xz);
+ float gold=1.-smoothstep(goldenReach-4.,goldenReach+4.,d);
+ float wave=(1.-smoothstep(.4,3.5,abs(d-goldenReach)))*smoothstep(0.,8.,goldenReach);
+ float air=mix(.66,.90,gold)*(1.-plazaDim*.30*(1.-smoothstep(4.,18.,d)));
+ c=c*mix(vec3(.54,.68,1.10),vec3(1.,.88,.74),gold)*air;
+ c+=(gold*.68+wave)*vec3(.17,.10,.024);
+ #ifdef LIGHT
+ c=mix(c,vColor*(1.05+.75*gold),1.-plazaDim*.72*(1.-smoothstep(5.,16.,d)));
+ #endif
+ #ifdef TREE_LIGHT
+ c=mix(vColor*.08,vColor*(1.25+glow*.65),gold);
+ #elif defined(TREE_STAR)
+ c=mix(vColor*.50,vColor*(1.25+glow*.65),gold);
+ #endif
+ }
  #ifndef FIGURE
  if(mode==4.){
  // 색 되찾기: 아직 색을 못 찾은 곳은 연필 스케치로 그린다. paint 격자 값(0~1)이 되찾은 정도. 눈사람(FIGURE)은 늘 색이 있다.
@@ -180,6 +201,9 @@ void main(){
  vec3 sk=mix(vec3(.64,.63,.71),vec3(.97,.95,.91),ramp)*(.82+.22*l);
  sk*=1.-.1*step(.5,fract((gl_FragCoord.x-gl_FragCoord.y)*.15))*(1.-smoothstep(.25,.6,ramp)); // 그늘에만 연필 빗금
  sk*=mix(.43,1.,ceremony);
+ #ifdef BACKDROP
+ sk=mix(sk,vec3(.97,.95,.91),.72); // 칠할 수 없는 배경: 빗금 없이 옅은 밑그림(색을 넣지 않고 칠할 물체와 구별)
+ #endif
  // 번진 가장자리는 안료가 고여 진한 테두리로 남는다(수채화의 마른 테두리). 테두리 안쪽은 종이 결 얼룩.
  float rim=smoothstep(.0,.25,wet)*(1.-smoothstep(.35,.8,wet));
  c=mix(sk,c*(1.-.06*(vn(vP.xz*6.+vP.y*5.)-.5)),wet)*(1.-.3*rim);
@@ -188,7 +212,8 @@ void main(){
  #ifdef INK
  c=mix(ink,vColor,book?.06:mode==2.?.008:.066);
  #endif
- if(mode==4.) c=mix(c,vec3(.6,.58,.8),smoothstep(30.,100.,vDepth)*.55); else c=book?mix(c,vec3(.16,.22,.45),smoothstep(38.,105.,vDepth)*.6):mix(c,vec3(.090,.096,.235),smoothstep(32.,98.,vDepth)*.76);
+ if(nightVillage>0.) c=mix(c,vec3(.048,.063,.16),smoothstep(32.,130.,vDepth)*.55);
+ else if(mode==4.) c=mix(c,vec3(.6,.58,.8),smoothstep(30.,100.,vDepth)*.55); else c=book?mix(c,vec3(.16,.22,.45),smoothstep(38.,105.,vDepth)*.6):mix(c,vec3(.090,.096,.235),smoothstep(32.,98.,vDepth)*.76);
  gl_FragColor=vec4(c,1.);
  #include <colorspace_fragment>
 }`;

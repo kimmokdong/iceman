@@ -37,11 +37,13 @@ c=mix(mix(vec3(.92,.91,.92),vec3(.78,.79,.82),h),c,farFill);gl_FragColor=vec4(c,
   scene.add(sky);
 }
 
-export async function buildVillage(scene) {
+export async function buildVillage(scene, night = false) {
   const solid = [],
     glowing = [],
     random = rng(2207),
     p = (...a) => part(solid, ...a),
+    far = [], // 칠할 수 없는 배경(옅은 밑그림으로 그린다)
+    bp = (...a) => part(far, ...a),
     l = (...a) => part(glowing, ...a),
     obstacles = [], // 부딪히는 원기둥 [x, z, 반지름, 높이]
     things = [], // 진행에 들어가는 칠할 물체 [x, z, 반지름, 높이, 구역]
@@ -421,18 +423,18 @@ export async function buildVillage(scene) {
         // 담 너머 지붕: 벽과 박공지붕
         let w = 3 + random() * 1.4,
           h = 3 + random() * 1.5 + layer;
-        p(g.box, ["#e7d8bd", "#cfe0ef", "#f1d9b5"][n % 3], x, h / 2, z, w, h, w * 0.8, 0, a);
-        p(prism, ["#c8463d", "#3f5f8a", "#4f8a52", "#b8743f"][n % 4], x, h, z, w * 1.1, 1.4, w * 0.9, 0, a + Math.PI / 2);
+        bp(g.box, ["#e7d8bd", "#cfe0ef", "#f1d9b5"][n % 3], x, h / 2, z, w, h, w * 0.8, 0, a);
+        bp(prism, ["#c8463d", "#3f5f8a", "#4f8a52", "#b8743f"][n % 4], x, h, z, w * 1.1, 1.4, w * 0.9, 0, a + Math.PI / 2);
         backdrop[layer].push([x, z, w * 0.62, h + 1.6]);
       } else {
         let h = 5.5 + random() * 1.5;
-        paperPine(p, x, z, h, n);
+        paperPine(bp, x, z, h, n);
         backdrop[layer].push([x, z, h * 0.35, h]);
       }
       n++;
     }
   // ── 먼 배경: 산 능선(격자 밖), 북쪽 멀리 검은 구름에 덮인 왕궁(3장 예고) ──
-  paperRidges(p, random, 1.2);
+  paperRidges(bp, random, 1.2);
   {
     let [wx, wz] = [0, -100];
     for (let [dx, w, h] of [[0, 10, 40], [-10, 6, 31], [10, 6, 31], [-18, 5, 23], [18, 5, 23]]) {
@@ -441,9 +443,9 @@ export async function buildVillage(scene) {
     }
     for (let k = 0; k < 14; k++) p(g.low, k % 2 ? "#2d2838" : "#3f3a4e", wx + (k - 6.5) * 4.6, 44 + Math.sin(k * 1.7) * 5, wz + Math.cos(k * 2.3) * 4, 7 + (k % 3) * 2, 3.8, 5);
   }
-  noonSky(scene);
+  if (!night) noonSky(scene);
 
-  scene.add(new T.Mesh(merge(solid), material()));
+  scene.add(new T.Mesh(merge(solid), material()), new T.Mesh(merge(far), material({ BACKDROP: 1 })));
   if (glowing.length) scene.add(new T.Mesh(merge(glowing), material({ LIGHT: 1 })));
   return {
     obstacles,
@@ -456,6 +458,7 @@ export async function buildVillage(scene) {
     light: { shadow: "#a9c4e6", lamp: "#fff6e4" },
     stage: {
       label: "마을의 색",
+      strip: 2,
       title: "제2장 · 시간이 멈춘 마을",
       goal: "마을의 색을 되찾아요",
       zones: ZONES,

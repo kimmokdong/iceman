@@ -1,8 +1,11 @@
 // 선생님 화면 최소판(PRD 19장, UI·UX 설계 10장): 방 만들기 → 대기(큰 방 번호, 입장 현황, 입장 잠금, 시작) → 진행(진행률, 구역, 연결 끊김, 일시정지).
 // 1장 끝: 남은 곳 채우기·다음 장으로·컷신 건너뛰기, 장 전환 내레이션 자막(M3).
-// shortcut: 3D 보기, 카운트다운·축제·엔딩 버튼은 이후에 더한다.
+// 축제: 시간 정하기(5분·10분·자유)와 「엔딩」. 엔딩: 건너뛰기(표지로), 단체사진 PNG 내려받기. 학급명은 언제든 바꾼다(표지에 나온다).
+// shortcut: 선생님 화면은 3D를 그리지 않는다. 단체사진은 서버가 정한 자리로 2D 그림을 그리고, 실제 3D 사진과 쪽 그림은 학생 화면 표지의 「사진 내려받기」로 받는다.
 import { connect } from "./net.js";
-import { CUTS } from "./cutscenes.js";
+import { CUTS, PHOTO_CAMERA } from "./cutscenes.js";
+import { clockText, countdown } from "./ceremony.js";
+import { LOOKS } from "./protocol.js";
 
 const $ = (s) => document.querySelector(s),
   SAVED = "iceman.teacher",
@@ -90,7 +93,14 @@ function show(m) {
   room.querySelector(".zones").textContent = m.zones.map((z, i) => `${m.zoneNames?.[i] ?? ZONES[i] ?? "구역 " + (i + 1)} ${Math.round(z * 100)}`).join(" · ");
   const boss = room.querySelector(".bossProgress"), help = room.querySelector("[name=help]");
   const fighting = m.phase === "boss";
-  room.querySelector(".progress").hidden = room.querySelector(".zones").hidden = fighting;
+  const sceneName = m.cut?.id === "prologue" ? "프롤로그" : { return: "귀환", lighting: "점등식", festival: "축제", ending: "엔딩", ended: "엔딩 · 표지" }[m.phase];
+  if (document.activeElement !== clsIn) clsIn.value = m.cls; // 고치는 중에는 덮어쓰지 않는다
+  const scene = room.querySelector(".sceneName");
+  scene.textContent = sceneName ?? "";
+  scene.hidden = !sceneName;
+  room.querySelector(".cutTitle").textContent = (m.cut?.id === "prologue" ? "프롤로그예요." : "장 전환 중이에요.") + " 자막을 읽어 주세요.";
+  room.querySelector("[name=countdown]").hidden = m.phase !== "lighting" || !!m.cut || m.countAt != null;
+  room.querySelector(".progress").hidden = room.querySelector(".zones").hidden = fighting || !!sceneName;
   boss.hidden = help.hidden = !fighting;
   if (fighting) {
     boss.textContent = `보스 정화량 ${m.boss.points} / ${m.boss.goal}`;
@@ -114,15 +124,115 @@ room.querySelector("[name=next]").addEventListener("click", () => {
   if (confirm("지금 장을 마치고 다음 장으로 갈까요?")) net.send({ t: "next" });
 });
 room.querySelector("[name=skip]").addEventListener("click", () => net.send({ t: "skip" }));
+room.querySelector("[name=countdown]").addEventListener("click", () => net.send({ t: "countdown" }));
+// 축제 시간(PRD 19장): 5분·10분·자유. 끝나거나 「엔딩」을 누르면 엔딩으로
+for (const b of room.querySelectorAll("[name=festival]")) b.addEventListener("click", () => net.send({ t: "festivalTime", min: +b.value }));
+room.querySelector("[name=ending]").addEventListener("click", () => {
+  if (confirm("정말 엔딩으로 갈까요?")) net.send({ t: "ending" });
+});
+// 학급명(PRD 19장): 20자까지, 서버가 글자를 걸러 모두에게 알린다
+const clsIn = room.querySelector("[name=clsName]"),
+  saveCls = () => net.send({ t: "cls", v: clsIn.value });
+room.querySelector("[name=clsSave]").addEventListener("click", saveCls);
+clsIn.addEventListener("keydown", (e) => e.key === "Enter" && saveCls());
+room.querySelector("[name=photo]").addEventListener("click", () => state?.photo && downloadPhoto(state.photo, state.cls));
 // 장 전환 내레이션(PRD 13장): 학생 화면과 같은 서버 시각으로 자막을 띄워 선생님이 읽어 준다
 setInterval(() => {
-  let cut = state?.phase === "cut" && state.cut && CUTS[state.cut.id],
-    el = room.querySelector(".narration");
+  const now = net.serverNow(), digits = room.querySelector(".lightCount");
+  const text = state?.phase === "lighting" && !state.cut ? countdown(state.countAt, now) : "";
+  if (digits.textContent !== text) digits.textContent = text;
+  digits.hidden = !text;
+  if (state?.phase === "festival") room.querySelector(".sceneName").textContent = state.festivalEnd ? "축제 " + clockText(state.festivalEnd - now) : "축제 (자유)";
+  let cut = state?.cut && CUTS[state.cut.id], el = room.querySelector(".narration");
   if (!cut) return void (el.textContent = "");
-  let t = (net.serverNow() - state.cut.at) / 1000,
+  let t = (now - state.cut.at) / 1000,
     sub = cut.subs.find((s) => t >= s.at && t < s.at + s.secs);
   el.textContent = sub ? sub.text : "";
-}, 250);
+}, 50);
 room.querySelector("[name=close]").addEventListener("click", () => {
   if (confirm("정말 방을 닫을까요? 학생들이 모두 나가고 명단이 지워져요.")) net.send({ t: "close" });
 });
+
+// 단체사진(PRD 16장, 19장): 서버가 정한 반원 3줄 자리를 사진 카메라(cutscenes.js)에서 본 그대로 2D로 그려 PNG로 내려받는다(서버에 저장하지 않음).
+function downloadPhoto(list, cls) {
+  const W = 1600, H = 900, c = Object.assign(document.createElement("canvas"), { width: W, height: H }), x = c.getContext("2d");
+  const C = PHOTO_CAMERA.pos, L = PHOTO_CAMERA.look, sub = (a, b) => a.map((v, i) => v - b[i]), dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2],
+    unit = (a) => a.map((v) => v / Math.hypot(...a)),
+    f = unit(sub(L, C)), r = unit([-f[2], 0, f[0]]), u = [r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]],
+    focal = H / 2 / Math.tan((22 * Math.PI) / 180);
+  // 세상 점 → [화면 x, 화면 y, 거리]
+  const at = (p) => {
+    const d = sub(p, C), z = dot(d, f);
+    return [W / 2 + (dot(d, r) / z) * focal, H / 2 - (dot(d, u) / z) * focal, z];
+  };
+  const sky = x.createLinearGradient(0, 0, 0, H);
+  sky.addColorStop(0, "#1f2a57");
+  sky.addColorStop(0.55, "#4a4f86");
+  sky.addColorStop(1, "#8a86b5");
+  x.fillStyle = sky;
+  x.fillRect(0, 0, W, H);
+  x.fillStyle = "#fff8dc";
+  for (let i = 0; i < 90; i++) x.fillRect((i * 733) % W, (i * 389) % (H * 0.45), 2, 2);
+  const ground = at([0, 0, 0])[1] - 60;
+  x.fillStyle = "#e9eef6";
+  x.fillRect(0, ground, W, H - ground);
+  // 트리(층 넷)와 별
+  const base = at([0, 1.6, 0]), top = at([0, 12.2, 0]), half = (3.6 * focal) / base[2];
+  x.fillStyle = "#6b4a3a";
+  x.fillRect(base[0] - half * 0.12, base[1], half * 0.24, at([0, 0, 0])[1] - base[1]);
+  for (let k = 0; k < 4; k++) {
+    const y0 = base[1] + (top[1] - base[1]) * (k / 4) * 0.9, y1 = top[1] + (base[1] - top[1]) * (1 - (k + 1) / 4) * 0.2, w = half * (1 - k * 0.2);
+    x.fillStyle = ["#2f5a46", "#3a6a4c", "#467a52", "#548a5a"][k];
+    x.beginPath();
+    x.moveTo(base[0] - w, y0);
+    x.lineTo(base[0] + w, y0);
+    x.lineTo(base[0], y1);
+    x.fill();
+  }
+  x.fillStyle = "#ffd27a";
+  x.font = `${Math.round(half * 0.4)}px serif`;
+  x.textAlign = "center";
+  x.textBaseline = "middle";
+  x.fillText("★", top[0], top[1]);
+  // 눈사람: 먼 줄부터(꾸민 목도리 색과 모자)
+  const people = list.map((p) => ({ ...p, s: at([p.x, 0, p.z]) })).sort((a, b) => b.s[2] - a.s[2]);
+  for (const p of people) {
+    const [sx, sy, d] = p.s, k = focal / d, color = LOOKS.colors[p.look?.color ?? 0];
+    const body = 0.41 * k, head = 0.31 * k;
+    x.fillStyle = "#f4f7fa";
+    x.strokeStyle = "#5d4b55";
+    x.lineWidth = 2;
+    x.beginPath();
+    x.arc(sx, sy - body, body, 0, Math.PI * 2);
+    x.fill();
+    x.stroke();
+    x.beginPath();
+    x.arc(sx, sy - body * 2 - head * 0.8, head, 0, Math.PI * 2);
+    x.fill();
+    x.stroke();
+    x.fillStyle = color;
+    x.fillRect(sx - head, sy - body * 2 - head * 0.05, head * 2, head * 0.35); // 목도리
+    x.fillRect(sx - head * 0.7, sy - body * 2 - head * 2.3, head * 1.4, head * 0.7); // 모자
+    x.fillStyle = "#463a44";
+    for (const e of [-1, 1]) x.fillRect(sx + e * head * 0.35 - 2, sy - body * 2 - head, 4, 5);
+    x.font = "700 15px 'Malgun Gothic', sans-serif";
+    const w = x.measureText(p.name).width + 12, ny = sy - body * 2 - head * 2.7;
+    x.fillStyle = "rgba(251, 246, 236, 0.9)";
+    x.fillRect(sx - w / 2, ny - 11, w, 22);
+    x.fillStyle = "#3b3145";
+    x.fillText(p.name, sx, ny + 1); // 이름은 글자로만 그린다
+  }
+  x.fillStyle = "#fff8ec";
+  x.font = "800 52px 'Malgun Gothic', sans-serif";
+  x.fillText("우리가 되찾은 크리스마스", W / 2, 60);
+  x.fillStyle = "rgba(255,248,236,.85)";
+  x.fillRect(0, H - 92, W, 92); // 아래 줄 눈사람과 겹치지 않게 띠를 깐다
+  x.fillStyle = "#3b3145";
+  x.font = "700 32px 'Malgun Gothic', sans-serif";
+  x.fillText(`이야기를 완성한 사람들: ${cls}`, W / 2, H - 44);
+  c.toBlob((blob) => {
+    const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(blob), download: `${cls} 단체사진.png` });
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }, "image/png");
+}

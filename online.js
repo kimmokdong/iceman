@@ -11,6 +11,7 @@ import { iceFigure } from "./bossart.js";
 
 export function onlineRoom({ net, welcome, scene, camera, game, hud, setPos, player }) {
   const me = welcome.id,
+    night = welcome.chapter === 4,
     peers = new Map(), // 번호 → { mesh, label, x, z, yaw, tx, tz, tyaw, act, seen, look }
     names = document.createElement("div"),
     v = new T.Vector3();
@@ -25,6 +26,11 @@ export function onlineRoom({ net, welcome, scene, camera, game, hud, setPos, pla
     started = false; // api를 만든 뒤(첫 입장 컷신은 stage가 재생기를 만든 뒤 직접 튼다)
 
   function blockState() {
+    if (night) {
+      hud.state(phase === "return" ? "cutscene" : phase === "ended" ? "ending" : phase);
+      hud.pause(paused);
+      return;
+    }
     game.block((phase !== "play" && phase !== "boss") || paused);
     hud.state(phase === "play" || phase === "boss" ? phase : phase === "cut" || phase === "next" ? "cutscene" : "wait");
     hud.pause(paused);
@@ -60,8 +66,9 @@ export function onlineRoom({ net, welcome, scene, camera, game, hud, setPos, pla
     o.mesh.material.dispose();
     o.label.remove();
     peers.delete(id);
-    game.friends.delete(id);
+    game.friends?.delete(id);
   }
+  const meshOf = (id) => (id === me ? player : peers.get(id)?.mesh);
   function freeze(m) {
     if (m.id === me) {
       if (m.on) setPos(m.x, m.z);
@@ -74,6 +81,13 @@ export function onlineRoom({ net, welcome, scene, camera, game, hud, setPos, pla
   function welcomeAgain(w) {
     phase = w.phase;
     paused = w.paused;
+    if (night) {
+      setPeers(w.peers);
+      for (const [id, until] of w.shields ?? []) game.shield?.(meshOf(id), (until - net.serverNow()) / 1000);
+      blockState();
+      if (started) api.onNight?.(w);
+      return;
+    }
     game.setShotNo(w.lastNo);
     game.setAmmo({ n: w.ammo, lastNo: w.lastNo });
     game.setDrops(w.drops);
@@ -117,6 +131,9 @@ export function onlineRoom({ net, welcome, scene, camera, game, hud, setPos, pla
     peers,
     onCut: null, // 컷신 시작·건너뛰기를 받을 곳(stage.js)
     onBoss: null,
+    onNight: null,
+    cheer: false,
+    paused: () => paused,
     // 장 전환 비행 동안 다른 학생 눈사람도 손을 흔든다
     wave(v) {
       waving = v;
@@ -141,7 +158,7 @@ export function onlineRoom({ net, welcome, scene, camera, game, hud, setPos, pla
           if (!game.rejected(m.no)) net.send({ t: "resync" });
           return game.setAmmo({ n: m.ammo, lastNo: m.lastNo });
         case "drops":
-          return game.setDrops(m.list);
+          return game.setDrops?.(m.list);
         case "combo":
           return game.combo(m.cell, m.ids.map((id) => (id === me ? player : peers.get(id)?.mesh)), m.ids.includes(me), m.orb);
         case "boss":
@@ -151,6 +168,12 @@ export function onlineRoom({ net, welcome, scene, camera, game, hud, setPos, pla
         case "cutscene":
         case "cutsceneSkip":
           return api.onCut?.(m);
+        case "countdown":
+        case "festivalTime":
+        case "cls":
+          return api.onNight?.(m);
+        case "snow":
+          return game.snow?.({ ...m, mine: m.by === me, shieldSecs: m.shield ? (m.shield - net.serverNow()) / 1000 : 0 }, meshOf);
         case "guide":
         case "finale":
         case "auto":
@@ -169,10 +192,12 @@ export function onlineRoom({ net, welcome, scene, camera, game, hud, setPos, pla
         case "spring":
           return game.springRest(m.i, m.at - net.serverNow());
         case "fix":
+          if (m.yaw !== undefined) player.rotation.y = m.yaw; // 엔딩 단체사진 자리를 다시 나눔
           return setPos(m.x, m.z);
         case "phase":
           phase = m.phase;
           blockState();
+          if (night) return api.onNight?.(m);
           if (phase === "boss") api.onBoss?.();
           return;
         case "pause":
@@ -210,12 +235,12 @@ export function onlineRoom({ net, welcome, scene, camera, game, hud, setPos, pla
             from = o?.mesh.visible ? new T.Vector3(o.x, o.mesh.position.y + 1.2, o.z) : null;
           game.remoteShot({ cell: e.cell, seed: e.seed, age: (late + e.ago) / 1000, from });
         }
-      } else if (kind === P.SNAP) snapshot(buf);
+      } else if (kind === P.SNAP && !night) snapshot(buf);
     },
     // 프레임마다: 내 위치 보내기, 다른 학생 따라가기, 이름표
     update(dt, mine) {
       time += dt;
-      if ((sendT -= dt) <= 0 && net.open()) {
+      if ((sendT -= dt) <= 0 && net.open() && (!night || phase === "festival")) {
         sendT = 0.1;
         net.sendBin(P.encodeMove(mine));
       }
@@ -234,16 +259,20 @@ export function onlineRoom({ net, welcome, scene, camera, game, hud, setPos, pla
         o.x += (o.tx - o.x) * k;
         o.z += (o.tz - o.z) * k;
         o.yaw += Math.atan2(Math.sin(o.tyaw - o.yaw), Math.cos(o.tyaw - o.yaw)) * k;
-        const ice = game.friends.get(id);
+        const ice = game.friends?.get(id);
         if (ice) (o.x = ice.x), (o.z = ice.z);
         o.ice && o.ice(!!ice);
         o.label.classList.toggle("frozen", !!ice);
-        let p = pose({ x: o.x, z: o.z, phase: o.look.color, angle: 0 }, time, o.act ? "이동" : "대기"),
+        // 동작 번호 2~5는 감정(점프, 춤, 손 흔들기, 환호). 눈덩이에 맞으면 0.4초 놀라며 흔들린다.
+        const jolt = game.surprised?.(o.mesh);
+        let p = pose({ x: o.x, z: o.z, phase: night ? id : o.look.color, angle: 0 }, time, jolt ? "놀라기" : api.cheer ? "환호" : o.act >= 2 ? P.EMOTES[o.act - 2] ?? "대기" : o.act ? "이동" : "대기"),
           ground = floorY(Math.hypot(o.x, o.z));
         o.mesh.position.set(o.x, ice ? ground : p.y, o.z);
-        o.mesh.rotation.set(0, o.yaw, ice ? 0 : p.tilt);
+        o.mesh.rotation.set(0, o.yaw, ice ? 0 : p.tilt + (jolt ? Math.sin(time * 45) * 0.15 : 0));
+        o.mesh.material.uniforms.gesture.value = waving || o.act === 4 || o.act === 5 ? 1 : 0;
         o.mesh.scale.set(1 / p.stretch, p.stretch, 1).multiplyScalar(0.82);
         if (ice) o.mesh.scale.setScalar(.82);
+        if (night) continue;
         // 이름표: 가까운 친구만(12m), 화면 안일 때
         let d = camera.position.distanceTo(o.mesh.position);
         if (d > (ice ? 24 : 12)) continue;

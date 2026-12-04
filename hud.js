@@ -1,11 +1,15 @@
 // HUD 상태 기계와 기본 HUD(시스템 설계 6-1, UI·UX 설계 4·6장).
 // 상태는 값 하나(root의 data-state)이고 CSS가 상태마다 보일 요소를 정한다. 겹침(일시정지, 얼어붙음)은 따로 쌓는다.
 // 상태: wait 대기, cutscene 컷신, play 플레이, boss 보스전, lighting 점등식, festival 축제, ending 엔딩
-const BOTTLE =
-  '<svg viewBox="0 0 48 64" aria-hidden="true"><defs><clipPath id="bottleIn"><path d="M17 4h14v10c8 3 13 10 13 20 0 14-9 26-20 26S4 48 4 34c0-10 5-17 13-20z"/></clipPath>' +
-  '<linearGradient id="paintLayers" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#5b8fd6"/><stop offset=".35" stop-color="#7fc17a"/><stop offset=".65" stop-color="#f2c94c"/><stop offset="1" stop-color="#ee7b8c"/></linearGradient></defs>' +
-  '<g clip-path="url(#bottleIn)"><rect class="level" x="0" y="64" width="48" height="64" fill="url(#paintLayers)"/></g>' +
-  '<path class="glass" d="M17 4h14v10c8 3 13 10 13 20 0 14-9 26-20 26S4 48 4 34c0-10 5-17 13-20z"/><rect class="cork" x="15" y="0" width="18" height="6" rx="2"/></svg>';
+// 물감병: 빈 병 그림(public/assets/ui/icon-bottle.png, 128px) 뒤에 물감 층을 둥근 몸통 안쪽 원(중심 63.5,79 반지름 38)으로 잘라 채운다.
+// 병 안쪽 바닥 y=117, 꼭대기(목 아래) y=41. 병 테두리 그림이 물감 가장자리를 덮는다.
+const LEVEL_EMPTY = 117,
+  LEVEL_FULL = 41,
+  BOTTLE =
+    '<svg viewBox="0 0 128 128" aria-hidden="true"><defs><clipPath id="bottleIn"><circle cx="63.5" cy="79" r="38"/><rect x="47" y="38" width="34" height="12"/></clipPath>' +
+    '<linearGradient id="paintLayers" gradientUnits="userSpaceOnUse" x1="0" y1="117" x2="0" y2="41"><stop offset="0" stop-color="#5b8fd6"/><stop offset=".35" stop-color="#7fc17a"/><stop offset=".65" stop-color="#f2c94c"/><stop offset="1" stop-color="#ee7b8c"/></linearGradient></defs>' +
+    `<g clip-path="url(#bottleIn)"><rect class="level" x="0" y="${LEVEL_EMPTY}" width="128" height="128" fill="url(#paintLayers)" opacity=".88"/></g>` +
+    '<image href="/assets/ui/icon-bottle.png" width="128" height="128"/></svg>';
 
 // onSettings({ mouse, touch, quality }): 설정이 바뀔 때, onContinue(): 「계속하기」를 누를 때(PC는 여기서 다시 붓을 든다)
 // 설정은 이 기기에 저장해 다음에 열어도 그대로다. defaults는 저장된 값이 없을 때(크롬북 터치패드는 감도 1.3).
@@ -31,7 +35,7 @@ export function createHud({ title, goal, max = 30, defaults = {}, onSettings, on
     '<label>화면 품질<select name="quality"><option value="auto">자동</option><option value="low">낮게</option></select></label>' +
     '<button class="resume" type="button">계속하기</button></div>' +
     '<div class="veil pause" hidden>선생님을 봐 주세요</div>' +
-    '<div class="veil wait">선생님이 시작하면 함께 출발해요</div>';
+    '<div class="veil wait">선생님이 시작하면 함께 출발해요</div>'; // 엔딩은 HUD 없이 자막만(ending.js)
   document.body.append(root);
   const boss = document.createElement("div");
   boss.className = "bossDisplay";
@@ -154,7 +158,7 @@ export function createHud({ title, goal, max = 30, defaults = {}, onSettings, on
     // 물감병: 수위 = 물감 / 최대, 숫자는 지금 물감만(「18/30」으로 쓰지 않는다)
     ammo(n, gained = 0) {
       count.textContent = n;
-      level.setAttribute("y", 64 - (64 * n) / max);
+      level.setAttribute("y", LEVEL_EMPTY - ((LEVEL_EMPTY - LEVEL_FULL) * n) / max);
       bottle.classList.toggle("low", n > 0 && n <= 5);
       bottle.classList.toggle("empty", n === 0);
       if (gained > 0) {

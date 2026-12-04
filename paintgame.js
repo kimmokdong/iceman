@@ -327,13 +327,13 @@ export function paintGame({ scene, camera, controls, renderer, world, player, sk
     // 「계속하기」: PC는 다시 붓을 든다. 브라우저가 거절하면(Esc 직후) 다음 클릭을 기다린다.
     onContinue: () => isWalk() && isBook() && !held && canvas.requestPointerLock()?.catch?.(() => {}),
   });
-  // 진행 표시 후보 두 개(UI 9-3)를 다 만들어 두고 하나만 보인다. A 실루엣 띠, B 그림 조각 카드.
+  // 진행 표시 후보 두 개(UI 9-3)를 다 만들어 두고 하나만 보인다. A 원화 띠(기본, 2026-12-04 결정), B 그림 조각 카드(?progress=B).
   const label = stage?.label ?? "마을의 색",
     shows = {
       B: pageCard({ renderer, scene, view: stage?.view ?? { pos: [4, 26, 44], target: [0, 3, 0] }, label, hide: [dropMesh, player] }),
-      A: progressStrip({ things, zones: stage?.zones ?? [-Infinity], label }),
+      A: progressStrip({ things, zones: stage?.zones ?? [-Infinity], label, art: stage?.strip }),
     };
-  let shown = new URLSearchParams(location.search).get("progress") === "A" ? "A" : "B";
+  let shown = new URLSearchParams(location.search).get("progress") === "B" ? "B" : "A";
   const card = {
     restore: (x, y, z, r, screen) => Object.entries(shows).forEach(([k, s]) => s.restore(x, y, z, r, k === shown && screen)),
     fade: (x, y, z, r) => Object.values(shows).forEach((s) => s.fade(x, y, z, r)),
@@ -788,7 +788,8 @@ export function paintGame({ scene, camera, controls, renderer, world, player, sk
     if (orb !== null) return boss.action === "cover" ? "far" : "monster";
     if (mob) return "monster";
     if (!hit) return "far";
-    return things.some((t) => !t.done && t.own.has(hit.cell)) ? "restore" : "done";
+    const t = things.find((t) => t.own.has(hit.cell));
+    return !t ? "far" : t.done ? "done" : "restore"; // 칠할 물체가 아닌 곳(배경·땅)은 사거리 밖과 같은 회색 점선
   }
 
   // 장을 지울 때: 리스너·화면 표시·격자 텍스처를 걷는다. 장면 속 메시는 장 화면이 장면째 지운다.

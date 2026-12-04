@@ -1,6 +1,6 @@
 import * as T from "three";
 import { rng, uni, settings } from "./art.js";
-export function effects(scene) {
+export function effects(scene, village = false) {
   const random = rng(370),
     count = 1600,
     flakes = new Float32Array(count * 3);
@@ -97,9 +97,10 @@ export function effects(scene) {
     geo.setDrawRange(0, settings.snow);
     snow.material.uniforms.t.value = t;
     let event = elapsed >= 0;
-    uni.ceremony.value = event
+    if (!village) uni.ceremony.value = event
       ? Math.min(1, Math.max(0.03, (elapsed - 3) / 5))
       : 1;
+    snow.visible = !village || elapsed > 7;
     aurora.visible = fires.visible = trails.visible = event && elapsed > 7;
     ribbonMat.uniforms.t.value = t;
     if (fires.visible) {

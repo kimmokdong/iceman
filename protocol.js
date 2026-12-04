@@ -46,6 +46,12 @@ export function puddleDrops([x, z]) {
 export const BONUS = 24;
 export const COMBO = { id: 255, reach: 4, spread: 1.6, window: 1000, near: 3, need: 3, rest: 5, apart: 6 }; // rest초 동안 apart m 안에서는 다시 안 터진다(무지개가 흔해지지 않게)
 export const shotSeed = (room, id, no) => (hash(room, id, no, 77) * 4294967296) >>> 0;
+// 자유 축제(PRD 15장). 감정은 위치의 동작 번호 2~5로 실어 보낸다(0 대기, 1 이동). 숫자 1~4가 이 차례다.
+export const EMOTES = ["점프", "춤", "손 흔들기", "환호"];
+// 눈싸움: window ms 안에 hits번 맞으면 shield ms 동안 방패. 맞은 눈사람은 react초 놀란다.
+export const SNOW = { hits: 3, window: 3000, shield: 2000, react: 0.4 };
+// 아무도 안 맞은 눈덩이가 떨어지는 거리: 땅(y 0)에 닿는 곳, 사거리까지(서버와 화면이 같은 값)
+export const snowEnd = ([, y, , , dy]) => Math.min(LIMITS.range, dy < 0 ? -y / dy : LIMITS.range);
 
 // ── 위치 ── x·z는 cm(i16), 방향은 0~65535(u16), 조준 높이는 0.01 라디안(i8), 동작 번호(u8)
 const TAU = Math.PI * 2,

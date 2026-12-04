@@ -7,7 +7,8 @@ import { CUTS } from "./cutscenes.js";
 
 const smooth = (u) => u * u * (3 - 2 * u);
 
-export function cutPlayer({ camera, handlers }) {
+// home(): 내 눈사람 어깨 너머 카메라 {pos, look}(키 값 "home"), device(): 자막 아래 기기별 작은 줄(sub.tip)을 고른다
+export function cutPlayer({ camera, handlers, home, device }) {
   const layer = document.createElement("div");
   layer.id = "cutSub";
   layer.hidden = true;
@@ -18,12 +19,19 @@ export function cutPlayer({ camera, handlers }) {
   function start(def) {
     camera.getWorldDirection(dir);
     let here = camera.position.clone(),
-      ahead = here.clone().addScaledVector(dir, 10);
-    const pick = (v, start) => (v === "start" ? start.clone() : new T.Vector3(...v));
+      ahead = here.clone().addScaledVector(dir, 10),
+      mine = home?.();
+    const pick = (v, start, own) => (v === "start" ? start.clone() : v === "home" ? own.clone() : new T.Vector3(...v));
+    // cut: true 인 키에서 곡선을 끊는다(장면이 바뀌는 순간 카메라가 이어 날지 않게). 구간마다 키가 둘 이상이다.
+    const runs = [];
+    for (let k of def.camera) k.cut || !runs.length ? runs.push([k]) : runs.at(-1).push(k);
     return {
       def,
-      pos: new T.CatmullRomCurve3(def.camera.map((k) => pick(k.pos, here)), false, "centripetal"),
-      look: new T.CatmullRomCurve3(def.camera.map((k) => pick(k.look, ahead)), false, "centripetal"),
+      runs: runs.map((keys) => ({
+        keys,
+        pos: new T.CatmullRomCurve3(keys.map((k) => pick(k.pos, here, mine?.pos)), false, "centripetal"),
+        look: new T.CatmullRomCurve3(keys.map((k) => pick(k.look, ahead, mine?.look)), false, "centripetal"),
+      })),
       fired: 0,
       sub: -1,
     };
@@ -38,9 +46,10 @@ export function cutPlayer({ camera, handlers }) {
     return (i + u) / (n - 1);
   }
   function place(t) {
-    let p = param(cur.def.camera, t);
-    camera.position.copy(cur.pos.getPoint(p));
-    camera.lookAt(cur.look.getPoint(p));
+    let run = cur.runs.findLast((r) => r.keys[0].at <= t) ?? cur.runs[0],
+      p = param(run.keys, t);
+    camera.position.copy(run.pos.getPoint(p));
+    camera.lookAt(run.look.getPoint(p));
     camera.updateMatrixWorld();
   }
   function fire(t) {
@@ -55,7 +64,10 @@ export function cutPlayer({ camera, handlers }) {
     if (i === cur.sub) return;
     cur.sub = i;
     layer.hidden = i < 0;
-    if (i >= 0) layer.textContent = cur.def.subs[i].text; // 줄바꿈은 CSS white-space로
+    if (i < 0) return;
+    let s = cur.def.subs[i];
+    layer.textContent = s.text; // 줄바꿈은 CSS white-space로
+    if (s.tip) layer.append(Object.assign(document.createElement("small"), { textContent: s.tip[device?.() ?? "pc"] }));
   }
   function finish() {
     layer.hidden = true;
@@ -71,6 +83,7 @@ export function cutPlayer({ camera, handlers }) {
       layer.remove();
     },
     id: () => cur?.id,
+    time: () => (cur ? (cur.now() - cur.at) / 1000 : null), // 재생 위치(초), 시험용
     // at: 시작 시각(ms), now(): 같은 시계의 지금(방은 서버 시각, 혼자는 performance.now)
     play(id, at, now) {
       let def = CUTS[id];

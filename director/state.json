@@ -53,11 +53,19 @@
       "phase": "make",
       "name": "군중과 점등식",
       "status": "review",
-      "plain": "집결과 조명 변화를 광장에서 확인한다.",
+      "plain": "밤 마을로 돌아와 트리 둘레에 모이고, 선생님이 카운트다운을 시작하면 마을 끝까지 불이 켜진다.",
       "evidence": [
         {
           "label": "점등식 화면",
           "ref": "output/playwright/festival.png"
+        },
+        {
+          "label": "마을 귀환 뒤 점등식",
+          "ref": "output/m6/lighting.png"
+        },
+        {
+          "label": "점등을 마친 밤 마을",
+          "ref": "output/m6/lit.png"
         }
       ],
       "done": [

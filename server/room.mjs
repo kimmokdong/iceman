@@ -9,6 +9,7 @@ import * as map3 from "../stage3map.js";
 import * as P from "../protocol.js";
 import { chapterFlow } from "../flow.js";
 import { CUTS } from "../cutscenes.js";
+import { COUNT_MS, photoSeat, plazaSeat } from "../ceremony.js";
 import { mobSim, MOB } from "../mobsim.js";
 import { advanceBoss, beginBoss, BOSS_RULE, freezeInRain, friendDistance, ORB, orbDistance, orbCombo, purifyHit, rainEvent, thaw } from "../bossfight.js";
 
@@ -40,8 +41,10 @@ export class Room {
     this.teacherToken = randomBytes(16).toString("hex");
     this.teacher = null;
     this.locked = false;
-    this.phase = "wait"; // wait 대기 → play 장 → cut 컷신 → play 다음 장 · boss 보스전 · next 다음 장 삽화
+    this.phase = "wait"; // wait → play/cut/boss → return → lighting → festival → ending(엔딩 컷신) → ended(표지에서 멈춤)
     this.cut = null; // 지금 컷신 {id, at(서버 ms)}
+    this.countAt = null;
+    this.festivalEnd = null; // 선생님이 정한 축제 끝 시각(서버 ms). 「자유」면 null
     this.paused = false;
     this.seats = names.map((name, id) => ({ id, name, token: null, look: null, ws: null, x: 0, z: 0, yaw: Math.PI, pitch: 0, act: 0, ammo: L.start, lastNo: 0, credit: BURST, creditAt: 0, starve: 0 }));
     this.bakes = bakes; // 장 번호 → 구운 표면 격자
@@ -78,8 +81,47 @@ export class Room {
     this.mobsShown = false;
     this.dropsDirty = true;
   }
-  // 장 전환 컷신이 끝났다: 다음 장이 구워져 있으면 모두 그 장 출발점으로(물감은 이어지되 최소 15, PRD 7-4), 없으면 next.
+  // 컷신이 끝났다(프롤로그는 1장 플레이로). 장 전환 컷신이면 다음 장이 구워져 있으면 모두 그 장 출발점으로(물감은 이어지되 최소 15, PRD 7-4), 없으면 next.
   afterCut() {
+    if (this.cut.id === "prologue") {
+      this.cut = null;
+      this.setPhase("play"); // 1장은 시작 상태 그대로(자리·물감은 입장 때 정했다)
+      this.sendTeacher(true);
+      return;
+    }
+    if (this.cut.id === "ch3end") {
+      this.n = 4; // 왕궁 격자는 기존 검증용으로 두고, 이동 지도만 밤 마을로 바꾼다
+      this.map = map2;
+      this.mobs = null;
+      this.boss = null;
+      this.flush();
+      for (const s of this.seats) Object.assign(s, plazaSeat(s.id, this.seats.length));
+      this.phase = "return";
+      this.cut = { id: "return", at: Date.now() + 500 };
+      for (const s of this.online()) this.send(s.ws, this.welcome(s));
+      this.sendTeacher(true);
+      return;
+    }
+    if (this.cut.id === "return") {
+      this.cut = { id: "lightingPrep", at: Date.now() + 250 };
+      this.setPhase("lighting");
+      this.broadcast({ t: "cutscene", ...this.cut });
+      this.sendTeacher(true);
+      return;
+    }
+    if (this.cut.id === "ending") {
+      this.cut = null;
+      this.setPhase("ended"); // 표지에서 멈춘다(방은 선생님이 닫는다)
+      this.sendTeacher(true);
+      return;
+    }
+    if (this.cut.id === "lightingPrep" || this.cut.id === "lightUp") {
+      const phase = this.cut.id === "lightUp" ? "festival" : "lighting";
+      this.cut = null;
+      this.setPhase(phase);
+      this.sendTeacher(true);
+      return;
+    }
     if (this.cut.id === "bossIntro") {
       this.cut = null;
       this.boss = beginBoss(this.online().length);
@@ -160,6 +202,10 @@ export class Room {
       chapter: this.n,
       paused: this.paused,
       cut: this.cut, // 선생님 화면이 내레이션 자막을 같은 시각으로 띄운다
+      // 엔딩: 단체사진(선생님 화면이 이 자리로 그려 PNG로 내려받는다. 서버에 저장하지 않음)
+      photo: this.phase === "ending" || this.phase === "ended" ? this.seats.filter((s) => s.token).map((s) => ({ name: s.name, look: s.look, x: +s.x.toFixed(2), z: +s.z.toFixed(2) })) : null,
+      countAt: this.countAt,
+      festivalEnd: this.festivalEnd,
       boss: this.boss,
       progress: core.progress(),
       zoneNames: core.zones.every((z) => typeof z === "string") ? core.zones : null,
@@ -173,7 +219,7 @@ export class Room {
     if (m.t === "lock") this.locked = !!m.v;
     else if (m.t === "start" && this.phase === "wait") {
       this.phase = "play";
-      this.broadcast({ t: "phase", phase: this.phase });
+      this.startCut("prologue"); // 프롤로그(PRD 9장)가 끝나면 1장 플레이
     } else if (m.t === "pause") {
       this.paused = !!m.v;
       this.broadcast({ t: "pause", v: this.paused });
@@ -187,7 +233,19 @@ export class Room {
       this.boss.help = true;
       this.sendBoss();
     }
-    else if (m.t === "skip" && this.phase === "cut") {
+    else if (m.t === "countdown" && this.phase === "lighting" && !this.cut && this.countAt === null) {
+      this.countAt = Date.now() + 500;
+      this.broadcast({ t: "countdown", at: this.countAt });
+      this.sendTeacher(true);
+    }
+    // 축제 시간(PRD 19장): 5분·10분이면 끝 시각을 정해 방송하고, 「자유」면 지운다. 「엔딩」은 바로.
+    else if (m.t === "festivalTime" && this.phase === "festival" && [0, 5, 10].includes(m.min)) {
+      this.festivalEnd = m.min ? Date.now() + m.min * 60000 : null;
+      this.broadcast({ t: "festivalTime", end: this.festivalEnd });
+      this.sendTeacher(true);
+    }
+    else if (m.t === "ending" && this.phase === "festival") this.startEnding();
+    else if (m.t === "skip" && (this.phase === "cut" || this.phase === "return" || this.phase === "ending")) {
       this.paintPalace();
       this.cut.skipped = true; // 늦게 들어온·다시 붙은 학생은 끝 상태로
       this.broadcast({ t: "cutsceneSkip" });
@@ -216,7 +274,9 @@ export class Room {
     }
     seat.token = randomBytes(16).toString("hex");
     seat.look = P.cleanLook(look);
-    this.spawnAt(seat);
+    if (this.phase === "ending" || this.phase === "ended") this.seatPhoto(true); // 엔딩 중에 새로 들어옴: 사진 자리를 다시 나눈다
+    else if (this.n === 4) Object.assign(seat, plazaSeat(seat.id, this.seats.length));
+    else this.spawnAt(seat);
     seat.ammo = L.start;
     return this.enter(ws, seat);
   }
@@ -247,6 +307,7 @@ export class Room {
       ammo: seat.ammo,
       lastNo: seat.lastNo,
       pos: [seat.x, seat.z],
+      yaw: seat.yaw,
       peers: this.peers(),
       drops: this.dropList(),
       puddles: this.puddles.map((p) => p.hp),
@@ -258,6 +319,9 @@ export class Room {
       frozen: this.online().filter((s) => s.frozenUntil).map((s) => this.freezeState(s)),
       flow: this.flow.step(),
       cut: this.cut,
+      countAt: this.countAt,
+      festivalEnd: this.festivalEnd,
+      shields: this.online().filter((s) => s.shieldUntil > Date.now()).map((s) => [s.id, s.shieldUntil]), // 늦게 들어온 학생에게 남은 눈 방패
       time: Date.now(),
     };
   }
@@ -265,6 +329,7 @@ export class Room {
   // 스냅숏: 표면 칸 값 + 최근 2초 발. 늦게 들어온 학생과 재접속이 같은 그림에서 시작한다(설계 9-6).
   // 거절된 발이 이미 학생 화면에 번졌을 때도 다시 보낸다(resync, 자리마다 3초에 한 번까지).
   sendSnapshot(seat, again = false) {
+    if (this.n === 4) return;
     let now = Date.now();
     if (again && now - (seat.syncAt ?? 0) < 3000) return;
     seat.syncAt = now;
@@ -278,7 +343,7 @@ export class Room {
 
   // ── 학생 메시지 ──
   move(seat, p) {
-    if (!p || this.phase === "cut" || this.phase === "next") return; // 장 전환 컷신 중에는 학생 화면이 아직 지난 장 자리를 보낸다
+    if (!p || this.phase === "cut" || this.phase === "next" || (this.n === 4 && this.phase !== "festival")) return;
     let now = Date.now(),
       dt = Math.min(1, (now - seat.moveAt) / 1000);
     seat.moveAt = now;
@@ -289,10 +354,13 @@ export class Room {
     let d = Math.hypot(p.x - seat.x, p.z - seat.z);
     // 너무 빠르거나 지도 밖이면 서버 자리로 되돌린다(학생 화면을 당긴다).
     if (d > SPEED * dt + 0.6 || !this.map.inside(p.x, p.z)) return this.send(seat.ws, { t: "fix", x: seat.x, z: seat.z });
-    Object.assign(seat, { x: p.x, z: p.z, yaw: p.yaw, pitch: p.pitch, act: p.act });
+    // 동작 번호: 0 대기, 1 이동, 2~5 감정(축제·대기 때만)
+    const act = p.act < 2 || (p.act < 2 + P.EMOTES.length && (this.phase === "festival" || this.phase === "wait")) ? p.act : 0;
+    Object.assign(seat, { x: p.x, z: p.z, yaw: p.yaw, pitch: p.pitch, act });
   }
   // mob: 1장은 웅덩이 번호, 2장은 몬스터 칸 번호(그때 cell은 -1). 물감은 똑같이 하나 쓴다.
   shot(seat, no, cell, mob, orb, rescue) {
+    if (this.n === 4) return;
     let core = this.core,
       now = Date.now(),
       why = null,
@@ -332,6 +400,27 @@ export class Room {
     this.batch.push(e);
     this.recent.push(e);
     this.together(seat, cell, seed, now);
+  }
+  // 눈싸움(PRD 15장): 축제에만, 물감 없이 무제한(연사는 같은 들통). 광선 위 가장 가까운 다른 학생을 맞힌다.
+  // 점수·체력은 없다. 3초 안에 3번 맞으면 2초 눈 방패, 방패 중에는 튕긴다(blocked).
+  snow(seat, no, ray) {
+    const now = Date.now();
+    if (this.phase !== "festival" || this.paused || !this.validRay(seat, ray) || credit(seat, now) < 1) return;
+    seat.credit--;
+    const from = ray.slice(0, 3), dir = ray.slice(3), start = this.rayStart(seat, ray);
+    let hit = null, d = P.snowEnd(ray);
+    for (const s of this.online()) {
+      const t = s === seat ? Infinity : friendDistance(from, dir, { x: s.x, y: .9, z: s.z }, start);
+      if (t < d) (hit = s), (d = t);
+    }
+    const m = { t: "snow", by: seat.id, no: Number.isInteger(no) ? no : 0, ray: ray.map((v) => Math.round(v * 1000) / 1000), hit: hit ? hit.id : -1, d: Math.round(d * 100) / 100 };
+    if (hit?.shieldUntil > now) m.blocked = true;
+    else if (hit) {
+      hit.snowHits = (hit.snowHits ?? []).filter((t) => t > now - P.SNOW.window);
+      hit.snowHits.push(now);
+      if (hit.snowHits.length >= P.SNOW.hits) (hit.snowHits = []), (m.shield = hit.shieldUntil = now + P.SNOW.shield);
+    }
+    this.broadcast(m);
   }
   validRay(seat, ray) {
     if (!Array.isArray(ray) || ray.length !== 6 || !ray.every(Number.isFinite)) return false;
@@ -543,7 +632,7 @@ export class Room {
     let t0 = performance.now(),
       core = this.core;
     core.step(dt, 4);
-    let events = core.judge();
+    let events = this.n === 4 ? [] : core.judge();
     if (this.phase === "play" && !this.paused) events.push(...this.flow.update(dt));
     this.judged(events);
     if (this.seals && this.phase === "play" && !this.paused) this.updateSeals();
@@ -557,6 +646,7 @@ export class Room {
     this.updateDrops(dt);
     this.updatePuddles(dt);
     this.updateCut();
+    if (this.phase === "festival" && this.festivalEnd && now >= this.festivalEnd) this.startEnding();
     if (this.dropsDirty) {
       this.dropsDirty = false;
       this.broadcast({ t: "drops", list: this.dropList() });
@@ -607,6 +697,29 @@ export class Room {
     this.broadcast({ t: "phase", phase: p });
     this.teacherDirty = true;
   }
+  // 엔딩(PRD 16장): 단체사진 자리를 정하고 모두에게 같은 시각의 엔딩 컷신을 보낸다(welcome 하나로 자리·시각·phase를 함께)
+  startEnding() {
+    this.festivalEnd = null;
+    this.phase = "ending";
+    this.cut = { id: "ending", at: Date.now() + 500 };
+    this.seatPhoto(false);
+    for (const s of this.online()) this.send(s.ws, this.welcome(s));
+    this.sendTeacher(true);
+  }
+  // 들어온 학생마다 명단 순서로 반원 3줄 자리(ceremony.js photoSeat). tell이면 바뀐 자리를 알린다(fix).
+  seatPhoto(tell) {
+    const list = this.seats.filter((s) => s.token);
+    list.forEach((s, i) => {
+      Object.assign(s, photoSeat(i, list.length));
+      if (tell && s.ws) this.send(s.ws, { t: "fix", x: s.x, z: s.z, yaw: s.yaw });
+    });
+  }
+  // 학급명(PRD 19장): 선생님이 바꾸면 모두에게(표지 「이야기를 완성한 사람들」). 글자 검사는 index.mjs clean.
+  setCls(cls) {
+    this.cls = cls;
+    this.broadcast({ t: "cls", cls });
+    this.sendTeacher(true);
+  }
   startCut(id) {
     if (this.phase !== "play" && this.phase !== "boss") return;
     this.cut = { id, at: Date.now() + 500 };
@@ -617,7 +730,15 @@ export class Room {
     if (this.teacher) this.sendTeacher(true);
   }
   updateCut() {
-    if (this.phase !== "cut") return;
+    if (this.phase === "lighting" && this.countAt !== null && !this.cut) {
+      const at = this.countAt + COUNT_MS;
+      if (Date.now() >= at) {
+        this.cut = { id: "lightUp", at };
+        this.broadcast({ t: "cutscene", ...this.cut });
+        this.sendTeacher(true);
+      }
+    }
+    if (!this.cut || this.phase === "next") return;
     const elapsed = Date.now() - this.cut.at;
     if (elapsed >= PALACE_WAVE_MS) this.paintPalace();
     if (elapsed > CUTS[this.cut.id].dur * 1000) this.afterCut();

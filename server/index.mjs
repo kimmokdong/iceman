@@ -168,7 +168,12 @@ function onConnection(ws, req) {
       case "help":
       case "pause":
       case "stats":
+      case "countdown":
+      case "festivalTime":
+      case "ending":
         return me.teacher && me.room?.teacherMessage(m);
+      case "cls":
+        return me.teacher && me.room?.setCls(clean(m.v) || "우리 반");
       case "close":
         if (!me.teacher || !me.room) return;
         removeRoom(me.room);
@@ -190,6 +195,8 @@ function onConnection(ws, req) {
         return;
       case "shot":
         return me.seat && me.room.shot(me.seat, m.no, m.cell, m.mob, m.orb, m.rescue);
+      case "snow":
+        return me.seat && me.room.snow(me.seat, m.no, m.ray);
       case "resync":
         return me.seat && me.room.sendSnapshot(me.seat, true);
     }

@@ -34,10 +34,20 @@ button.big.on { background: #8d7ea0; color: #fff; }
 #room:not(:is([data-phase="play"], [data-phase="boss"])) [name=pause],
 #room:not([data-phase="play"]) :is([name=fill], [name=next]) { display: none; }
 .bossProgress { font-size: 26px; font-weight: 700; }
-#room:is([data-phase="cut"], [data-phase="next"]) :is(.wait, [name=start]) { display: none; }
-#room:not([data-phase="cut"]) [name=skip] { display: none; }
+#room:is([data-phase="cut"], [data-phase="next"], [data-phase="return"], [data-phase="lighting"], [data-phase="festival"], [data-phase="ending"], [data-phase="ended"]) :is(.wait, [name=start]) { display: none; }
+#room:not(:is([data-phase="cut"], [data-phase="return"], [data-phase="ending"])) [name=skip] { display: none; }
+#room:not(:is([data-phase="ending"], [data-phase="ended"])) [name=photo] { display: none; }
+.bar .clsEdit { display: flex; align-items: center; gap: 8px; font-size: 16px; }
+.bar .clsEdit input { width: 10em; padding: 6px 10px; font-size: 16px; }
 .cut { display: none; text-align: center; gap: 12px; }
-#room[data-phase="cut"] .cut { display: grid; }
+#room:is([data-phase="cut"], [data-phase="return"], [data-phase="lighting"], [data-phase="ending"]) .cut { display: grid; }
+#room:not([data-phase="cut"]) .cutTitle, #room .narration:empty { display: none; }
+.sceneName { margin: 20px 0; text-align: center; font-size: 36px; font-weight: 800; }
+#room [name=countdown] { min-height: 72px; padding-inline: 32px; font-size: 24px; }
+#room:not([data-phase="festival"]) :is([name=festival], [name=ending]) { display: none; }
+.lightCount { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; pointer-events: none;
+  font: 900 200px/1 Georgia, serif; color: #ffd27a; -webkit-text-stroke: 5px #fff4da; text-shadow: 0 5px 22px #583112; }
+.lightCount[hidden] { display: none; }
 .cut .cutTitle { font-size: 20px; color: var(--dim); }
 .cut .narration { margin: 0; min-height: 2.9em; font-size: 40px; line-height: 1.45; font-weight: 700; white-space: pre-line; }
 .roster { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; align-content: start; }

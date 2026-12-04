@@ -162,7 +162,7 @@ function palaceDevices(scene, sky) {
 // 십자 큰길과 모임 터를 비워 두고, 구역마다 다른 정원을 꾸민다.
 export function buildPalace(scene) {
   const parts = [], lights = [], things = [], obstacles = [], spirits = [], backdrop = [[], [], []],
-    p = (...a) => part(parts, ...a), l = (...a) => part(lights, ...a), random = rng(3107);
+    p = (...a) => part(parts, ...a), far = [], bp = (...a) => part(far, ...a), l = (...a) => part(lights, ...a), random = rng(3107);
   const thing = (x, z, r, h, reach = r) => {
     things.push([x, z, reach, h, zoneAt(x, z)]);
     obstacles.push([x, z, r, h]);
@@ -351,20 +351,20 @@ export function buildPalace(scene) {
     for (let j = 0; j < 2; j++) {
       let x = j ? k : s * 46, z = j ? s * 46 : k,
         h = 4.5 + random() * 5;
-      paperPine(p, x, z, h, k + j);
+      paperPine(bp, x, z, h, k + j);
       backdrop[1].push([x, z, h * .37, h]);
     }
   }
-  paperRidges(p, random, 1.6);
+  paperRidges(bp, random, 1.6);
   const sky = sunsetSky(scene);
-  scene.add(new T.Mesh(merge(parts), material()), new T.Mesh(merge(lights), material({ LIGHT: 1 })));
+  scene.add(new T.Mesh(merge(parts), material()), new T.Mesh(merge(far), material({ BACKDROP: 1 })), new T.Mesh(merge(lights), material({ LIGHT: 1 })));
   const palace = palaceDevices(scene, sky);
   obstacles.push(...SEALS.map(([x, z]) => [x, z, 1.02, 2.3]), ...SPRINGS.map(([x, z]) => [x, z, 1.1, 1.5]));
   return {
     obstacles, spawn, face: FACE, inside, spirits, holes: HOLES, palace,
     light: { shadow: "#8f78b8", lamp: "#ffc58f" },
     stage: {
-      label: "왕궁의 색", title: "제3장 · 검은 잉크에 잠긴 왕궁",
+      label: "왕궁의 색", strip: 3, title: "제3장 · 검은 잉크에 잠긴 왕궁",
       goal: "네 구역의 봉인석을 깨워요!",
       zones: ZONES, view: { pos: [0, 68, 60], target: [0, 0, -3] },
       min: [-53, -1, -54], cells: [212, 42, 214],

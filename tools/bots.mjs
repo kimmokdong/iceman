@@ -4,7 +4,12 @@
 //   가까운 남은 물체(무작위 셋 중 가장 가까운 것)로 간다. 끝에 몰림(물체 하나를 4명 이상이 노린 시간)을 보고한다.
 // 방마다 선생님 봇이 방을 만들고 시작한다. 방 r의 봇은 물체 번호 % rooms === r 인 것만 쏜다:
 // 끝에 서버가 판정한 완성 물체가 모두 자기 몫이면 방끼리 섞이지 않은 것이다(로드맵 M2 완료 조건).
-// --to 2 또는 3: 장 전환은 선생님 봇이 넘긴다. 3장은 보스 정화까지, --help면 보스전 시작 때 「도와주기」를 누른다.
+// 선생님 봇이 시작하면 프롤로그(PRD 9장)가 끝나 1장 플레이가 될 때까지 기다린다. 보고 prologue: 시작·끝 시각(서버 ms), 모든 봇이 같은 시각을 받았는지.
+// --to 2 또는 3: 장 전환은 선생님 봇이 넘긴다. --to 4는 마을 귀환부터 축제까지 재생한다.
+// --to 5: 축제에서 가까운 친구에게 눈덩이를 던지고(0.6~1.4초마다) 감정을 가끔 쓴다. 선생님 봇이 5분을 정했다가 --hold초(기본 20) 뒤 「엔딩」.
+// --to 6: 「엔딩」 뒤 엔딩 컷신(PRD 16장)이 끝나 표지(phase ended)에 닿을 때까지 기다린다. 모두 같은 컷신 시각을 받았는지,
+//   단체사진 자리(서버가 명단 순서로 반원 3줄, 서로 겹치지 않음, ceremony.js photoSeat와 같은 자리)를 보고한다.
+// --spare N: 봇이 안 쓰는 명단 자리 N개(브라우저가 같은 방에 들어와 보기, 명단은 30명까지라 --per 29 --spare 1). 방 번호는 stderr에 쓴다.
 // 봇 0이 들은 칠하기·빼앗기·완성/되돌림 사건을 Node에서 다시 칠해 서버 격자와 해시를 비교한다.
 import { readFileSync } from "node:fs";
 import { inflateSync } from "node:zlib";
@@ -16,6 +21,8 @@ import * as map3 from "../stage3map.js";
 import * as P from "../protocol.js";
 import { MOB, mobCap } from "../mobsim.js";
 import { BOSS_RULE, inRain, ORB, rainSpots } from "../bossfight.js";
+import { COUNT_MS, PHOTO, photoSeat, RING_RADIUS } from "../ceremony.js";
+import { CUTS } from "../cutscenes.js";
 
 const arg = (k, d) => {
   let i = process.argv.indexOf("--" + k);
@@ -32,7 +39,9 @@ const ROOMS = +arg("rooms", 1),
   JOIN = arg("join", null), // 이미 연 방에 들어가기(선생님·시작은 부른 쪽이 한다): --join 방번호 --offset 첫 자리
   OFFSET = +arg("offset", 0),
   TO = +arg("to", 1), // 몇 장까지 할지
-  CALM = process.argv.includes("--calm"); // 몬스터를 쏘지 않는다(빼앗기·되돌림 시험)
+  CALM = process.argv.includes("--calm"), // 몬스터를 쏘지 않는다(빼앗기·되돌림 시험)
+  SPARE = +arg("spare", 0),
+  HOLD = +arg("hold", 20);
 
 // 장마다 구운 격자·지도. core는 물체 칸·가운데 계산용(칠하지 않는다)
 const MAPS = { 1: map1, 2: map2, 3: map3 };
@@ -60,11 +69,19 @@ const report = { rooms: [] };
 async function runRoom(r) {
   let began = 0;
   const teacher = JOIN ? null : await open();
-  if (teacher) json(teacher, { t: "create", pass: PASS, cls: `봇 반 ${r + 1}`, names: Array.from({ length: PER + Number(LATE) }, (_, i) => `봇${String(i + 1).padStart(2, "0")}`) });
+  if (teacher) json(teacher, { t: "create", pass: PASS, cls: `봇 반 ${r + 1}`, names: Array.from({ length: PER + Number(LATE) + SPARE }, (_, i) => `봇${String(i + 1).padStart(2, "0")}`) });
   const room = teacher ? await next(teacher, "room") : { t: "room", code: JOIN };
   if (room.t === "error") throw new Error("방 만들기 실패: " + room.why);
+  console.error("방 " + room.code);
+  if (SPARE && teacher) console.error("선생님 " + room.token); // 빈 자리 시험: 브라우저 선생님 화면이 엔딩 중에 이어받는다(학급명·사진 내려받기)
   const out = { code: room.code, joined: 0, shots: 0, rejects: {}, maxPlayers: 0, foreignIds: 0, paintEvents: 0, pickups: 0, gifts: 0, combos: 0, bytesIn: 0 };
-  const outside = (id) => id >= PER + OFFSET && !(LATE && id === PER);
+  const ceremony = TO >= 4 ? (out.ceremony = {}) : null;
+  const fest = TO >= 5 ? (out.festival = { thrown: 0, heard: 0, hits: 0, shields: 0, blocked: 0, emotes: 0, emotesSeen: 0 }) : null;
+  const end = TO >= 6 ? (out.ending = {}) : null;
+  let photo = []; // 봇 0이 엔딩 중에 들은 학생 자리
+  const spare = (id) => id >= PER + Number(LATE) && id < PER + Number(LATE) + SPARE;
+  const outside = (id) => id >= PER + OFFSET && !(LATE && id === PER) && !spare(id);
+  let players = []; // 봇 0이 들은 모든 학생 자리(브라우저 포함)
   report.rooms.push(out);
   let C = chapter(1),
     { core, map, things, TREE } = C,
@@ -119,6 +136,17 @@ async function runRoom(r) {
         let kind = new Uint8Array(d)[0];
         if (kind === P.PLAYERS) {
           let list = P.decodePlayers(d);
+          if (i === 0) {
+            players = list;
+            if (end && phase === "ending") photo = list;
+            if (fest) fest.emotesSeen += list.filter((p) => p.act >= 2 && p.act <= 5).length;
+          }
+          if (ceremony && i === 0 && phase === "lighting") {
+            ceremony.seated = list.length;
+            ceremony.radiusError = Math.max(...list.map(({ x, z }) => Math.abs(Math.hypot(x, z) - RING_RADIUS)));
+            ceremony.facingError = Math.max(...list.map(({ x, z, yaw }) => Math.abs(Math.atan2(Math.sin(yaw - Math.atan2(-x, -z)), Math.cos(yaw - Math.atan2(-x, -z))))));
+            ceremony.distinct = new Set(list.map(({ x, z }) => `${x},${z}`)).size;
+          }
           out.maxPlayers = Math.max(out.maxPlayers, list.length);
           out.foreignIds += list.filter((p) => outside(p.id)).length;
         } else if (kind === P.PAINT && i === 0) {
@@ -140,6 +168,32 @@ async function runRoom(r) {
         return;
       }
       let m = JSON.parse(d);
+      if (m.t === "welcome" && m.chapter === 4 && m.phase === "ending") {
+        bot.endingAt = m.cut?.at; // 엔딩 시작: 자리·시각을 welcome 하나로 받는다
+        if (i === 0) phase = m.phase;
+        return;
+      }
+      if (m.t === "welcome" && m.chapter === 4) {
+        Object.assign(bot, { x: m.pos[0], z: m.pos[1] }); // 점등식 자리(축제는 여기서 걷기 시작)
+        if (i === 0) {
+          phase = m.phase;
+          ch.nextAt = +((Date.now() - began) / 1000).toFixed(1);
+          ch.result = "끝";
+          if (ceremony) ceremony.returnAt = m.cut?.at;
+        }
+        return;
+      }
+      if (fest && i === 0 && m.t === "snow") {
+        fest.heard++;
+        if (m.blocked) fest.blocked++;
+        else if (m.hit >= 0) fest.hits++;
+        if (m.shield) fest.shields++;
+      }
+      if (fest && i === 0 && m.t === "festivalTime") fest.timeLeft = m.end && Math.round((m.end - Date.now()) / 1000);
+      if (m.t === "cutscene" && m.id === "prologue") bot.prologueAt = m.at;
+      if (ceremony && m.t === "countdown") bot.countAt = m.at;
+      if (ceremony && m.t === "cutscene" && m.id === "lightUp") bot.lightAt = m.at;
+      if (ceremony && i === 0 && m.t === "cutscene" && m.id === "lightingPrep") ceremony.prepAt = m.at;
       if (m.t === "roster") json(ws, { t: "pick", id: i + OFFSET, look: {} });
       else if (m.t === "welcome" && bot.id >= 0) {
         if (i === 0 && m.chapter > C.n) nextChapter(m.chapter); // 다음 장(봇 0이 바꾸면 그 뒤 사건은 새 장 것)
@@ -187,7 +241,7 @@ async function runRoom(r) {
       else if (i === 0 && m.t === "cutscene" && m.id === "ch3end") {
         ch.purifyAt = +((Date.now() - began) / 1000).toFixed(1);
         ch.bossSecs = +(ch.purifyAt - ch.bossAt).toFixed(1);
-        if (teacher) json(teacher, { t: "skip" });
+        if (teacher && TO < 4) json(teacher, { t: "skip" });
       } else if (i === 0 && m.t === "boss") {
         if (m.action === "rain" && boss?.actionNo !== m.actionNo) {
           rainAt = Date.now();
@@ -205,7 +259,8 @@ async function runRoom(r) {
           for (const b of bots) b.cool = 0;
           if (HELP && teacher) json(teacher, { t: "help" });
         }
-        if (phase === "next") ch.nextAt = +((Date.now() - began) / 1000).toFixed(1), ch.result = "끝";
+        if (ceremony && phase === "festival") ceremony.result = "끝";
+        if (fest && phase === "ending") fest.endingAt = +((Date.now() - fest.began) / 1000).toFixed(1);
       }
       else if (m.t === "fix") (bot.x = m.x), (bot.z = m.z);
     });
@@ -214,6 +269,17 @@ async function runRoom(r) {
   }
   while (out.joined < PER) await sleep(50);
   if (teacher) json(teacher, { t: "start" });
+  // 프롤로그 동안은 걷지도 쏘지도 않는다(서버도 받지 않는다). 끝나면 1장 플레이.
+  const until = Date.now() + (CUTS.prologue.dur + 15) * 1000;
+  while ((teacher && phase === "wait") || phase === "cut") {
+    if (Date.now() > until) throw new Error("프롤로그가 끝나지 않았다");
+    await sleep(100);
+  }
+  if (teacher) {
+    const stamps = bots.map((b) => b.prologueAt), at = stamps[0];
+    out.prologue = { at, end: at + CUTS.prologue.dur * 1000, playAt: Date.now(), secs: +((Date.now() - at) / 1000).toFixed(1), clients: stamps.filter(Number.isFinite).length, same: Number.isFinite(at) && stamps.every((s) => s === at) };
+    out.prologue.ok = out.prologue.same && out.prologue.clients === PER && phase === "play" && out.prologue.secs >= CUTS.prologue.dur;
+  }
   began = Date.now();
 
   // 10Hz: 목표 물체 쪽 길 위로 걸어가 25m 안이면 0.2초마다 쏜다. 물감이 없으면 가까운 방울로.
@@ -221,7 +287,7 @@ async function runRoom(r) {
   const dt = 0.1,
     end = Date.now() + (SECS || (PER <= 8 ? 300 : C.n === 3 ? 180 : 60)) * 1000;
   let tickN = 0;
-  while ((Date.now() < end || (!SECS && ch.bossAt && Date.now() < began + (ch.bossAt + 120) * 1000)) && !flow.clear && phase !== "next") {
+  while ((Date.now() < end || (ch.purifyAt != null && Date.now() < began + (ch.purifyAt + 45) * 1000) || (!SECS && ch.bossAt && Date.now() < began + (ch.bossAt + 120) * 1000)) && !flow.clear && !ch.nextAt) {
     if (C.n === 3 && phase === "cut") {
       await sleep(dt * 1000);
       continue;
@@ -357,7 +423,7 @@ async function runRoom(r) {
   }
   if (!teacher) break;
   await check();
-  if (!flow.clear || C.n >= TO) break;
+  if (!flow.clear || C.n >= Math.min(3, TO)) break;
   // 컷신을 넘기고 다음 장 welcome을 기다린다
   let n = C.n;
   json(teacher, { t: "skip" });
@@ -368,11 +434,79 @@ async function runRoom(r) {
     for (let b of bots) b.ws.close();
     return;
   }
+  if (ceremony && ch.nextAt) {
+    const until = Date.now() + 75_000;
+    while (phase !== "festival" && Date.now() < until) {
+      if (phase === "lighting" && !bots[0].countAt) json(teacher, { t: "countdown" });
+      await sleep(500);
+    }
+    const stamps = bots.map((b) => b.countAt);
+    ceremony.countAt = stamps[0];
+    ceremony.countSame = Number.isFinite(stamps[0]) && stamps.every((at) => at === stamps[0]);
+    ceremony.countClients = stamps.filter(Number.isFinite).length;
+    ceremony.lightAt = bots[0].lightAt;
+    ceremony.lightSame = bots.every((b) => b.lightAt === ceremony.countAt + COUNT_MS);
+    ceremony.ok = ceremony.result === "끝" && ceremony.prepAt > ceremony.returnAt && ceremony.countSame && ceremony.lightSame &&
+      ceremony.seated === PER && ceremony.distinct === PER && ceremony.radiusError < .02 && ceremony.facingError < .02;
+  }
+  if (fest && phase === "festival") await festival();
+  if (end && phase === "ending") await ending();
   json(teacher, { t: "close" });
   lateWs?.close();
   for (let b of bots) b.ws.close();
   teacher.close();
 
+  // 자유 축제(PRD 15장): 사람 빠르기 눈싸움과 감정. 선생님 봇은 5분을 정했다가 HOLD초 뒤 「엔딩」.
+  async function festival() {
+    fest.began = Date.now();
+    console.error("축제 " + room.code); // 빈 자리로 브라우저를 넣을 때
+    json(teacher, { t: "festivalTime", min: 5 });
+    const endAt = fest.began + HOLD * 1000;
+    for (const b of bots) (b.cool = Math.random()), (b.act = 0), (b.actUntil = 0);
+    while (phase !== "ending" && Date.now() < endAt + 10_000) {
+      if (Date.now() >= endAt && !fest.endingSent) (fest.endingSent = true), json(teacher, { t: "ending" });
+      const now = Date.now();
+      for (const b of bots) {
+        const near = players.filter((p) => p.id !== b.id).sort((p, q) => Math.hypot(p.x - b.x, p.z - b.z) - Math.hypot(q.x - b.x, q.z - b.z))[0];
+        if (!near) continue;
+        let dx = near.x - b.x, dz = near.z - b.z, d = Math.hypot(dx, dz);
+        // 5m까지 다가간다. 감정 중에는 서 있다.
+        if (b.actUntil < now && d > 5) {
+          const nx = b.x + dx / d * .3, nz = b.z + dz / d * .3;
+          if (map2.inside(nx, nz)) (b.x = nx), (b.z = nz);
+        }
+        if (b.actUntil < now) b.act = 0;
+        if (!b.act && Math.random() < .004) (b.act = 2 + Math.floor(Math.random() * 4)), (b.actUntil = now + 3000), fest.emotes++;
+        b.ws.send(P.encodeMove({ x: b.x, z: b.z, yaw: Math.atan2(dx, dz), pitch: 0, act: b.act || (d > 5 ? 1 : 0) }));
+        if ((b.cool -= .1) > 0 || d > 15 || b.act || fest.endingSent) continue;
+        b.cool = .6 + Math.random() * .8;
+        const dy = .9 - 1.5, len = Math.hypot(dx, dy, dz);
+        json(b.ws, { t: "snow", no: ++b.no, ray: [b.x, 1.5, b.z, dx / len, dy / len, dz / len] });
+        fest.thrown++;
+      }
+      await sleep(100);
+    }
+    await sleep(500);
+    fest.ending = phase === "ending";
+    fest.ok = fest.ending && fest.timeLeft > 290 && fest.thrown > 0 && fest.heard >= fest.thrown && fest.hits > 0 && fest.shields > 0 && fest.emotes > 0 && fest.emotesSeen > 0;
+  }
+  // 엔딩(PRD 16장): 컷신이 끝나 표지(ended)에 닿기까지. 같은 시각, 단체사진 자리(반원 3줄, 겹치지 않음, 명단 순서)
+  async function ending() {
+    const until = Date.now() + (CUTS.ending.dur + 20) * 1000;
+    while (phase !== "ended" && Date.now() < until) await sleep(200);
+    const stamps = bots.map((b) => b.endingAt), list = [...photo].sort((a, b) => a.id - b.id);
+    Object.assign(end, { at: stamps[0], same: Number.isFinite(stamps[0]) && stamps.every((s) => s === stamps[0]), clients: stamps.filter(Number.isFinite).length });
+    end.secs = +((Date.now() - end.at) / 1000).toFixed(1);
+    end.result = phase === "ended" ? "끝" : phase;
+    end.seated = list.length;
+    end.rows = PHOTO.rows.map((r) => list.filter(({ x, z }) => Math.abs(Math.hypot(x, z) - r) < 0.02).length);
+    end.minGap = Infinity;
+    for (let a = 0; a < list.length; a++) for (let b = a + 1; b < list.length; b++) end.minGap = Math.min(end.minGap, Math.hypot(list[a].x - list[b].x, list[a].z - list[b].z));
+    end.minGap = +end.minGap.toFixed(2);
+    end.layoutError = +Math.max(...list.map((p, k) => { const s = photoSeat(k, list.length); return Math.hypot(p.x - s.x, p.z - s.z); })).toFixed(3);
+    end.ok = end.result === "끝" && end.same && end.clients === PER && end.secs >= CUTS.ending.dur && end.seated >= PER &&
+      end.rows.every((n) => n > 0) && end.rows.reduce((a, n) => a + n, 0) === end.seated && end.minGap >= 1 && end.layoutError < 0.02;
+  }
   // 서버의 번짐·채움이 다 끝날 때까지 기다린다
   async function check() {
   let stats;
@@ -432,6 +566,6 @@ report.ok = report.rooms.every((o) => o.foreignIds === 0 && o.chapters.every((c)
       c.purifyAt >= c.stage3At && c.nextAt >= c.purifyAt && c.points === c.goal && (!HELP || c.helped) &&
       (!LATE || c.lateStage === 3 && c.lateSame)
     : TO === 1 || c.clearAt > 0),
-) && o.maxPlayers <= PER + Number(LATE) && o.joined === PER && o.chapters.length === TO);
+) && o.maxPlayers <= PER + Number(LATE) + SPARE && o.joined === PER && o.chapters.length === Math.min(3, TO) && (JOIN || o.prologue?.ok === true) && (TO < 4 || o.ceremony.ok === true) && (TO < 5 || o.festival.ok === true) && (TO < 6 || o.ending.ok === true));
 console.log(JSON.stringify(report, null, 1));
 process.exit(0);

@@ -395,7 +395,7 @@ export function lightHalos(scene, locations) {
   scene.add(points);
   return mat;
 }
-export function nightSky(scene) {
+export function nightSky(scene, restored = false) {
   const sky = new T.Mesh(
     new T.SphereGeometry(135, 64, 32),
     new T.ShaderMaterial({
@@ -403,7 +403,17 @@ export function nightSky(scene) {
       depthWrite: false,
       uniforms: uni,
       vertexShader: `varying float height;varying vec3 q;void main(){q=normalize(position);height=q.y;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-      fragmentShader: `varying float height;varying vec3 q;uniform float mode,ceremony,farFill;
+      // 귀환 이후 밤하늘: 그라데이션 위에 해시로 작은 별(격자 칸마다 10%, 칸 안 자리도 해시). 지평선 쪽은 흐리게, 천천히 반짝인다.
+      fragmentShader: restored ? `varying float height;varying vec3 q;uniform float clock;
+float hs(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+void main(){
+        vec3 c=mix(vec3(.047,.078,.254),vec3(.014,.023,.091),smoothstep(-.03,.68,height));
+        vec2 u=q.xz/(1.+max(q.y,0.))*90.,i=floor(u),f=fract(u)-.5-(vec2(hs(i+7.1),hs(i+3.3))-.5)*.6;
+        float r=hs(i),s=step(.9,r)*smoothstep(.17,.02,length(f))*smoothstep(.04,.3,height)*(.7+.3*sin(clock*1.7+r*60.));
+        c+=vec3(1.,.93,.78)*s*(.5+5.*(r-.9));
+        gl_FragColor=vec4(c,1.);
+        #include <colorspace_fragment>
+      }` : `varying float height;varying vec3 q;uniform float mode,ceremony,farFill;
 float hs(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hs(i),hs(i+vec2(1,0)),f.x),mix(hs(i+vec2(0,1)),hs(i+1.),f.x),f.y);}
 void main(){float h=smoothstep(-.02,.39,height);vec3 horizon=mode==2.?vec3(.105,.083,.29):(mode==1.||mode==4.)?vec3(.16,.24,.52):vec3(.18,.14,.30);vec3 c=mix(horizon,(mode==1.||mode==4.)?vec3(.02,.045,.17):vec3(.012,.018,.087),h);if(mode==4.){vec2 u=q.xz/(q.y+.35);c=mix(vec3(.78,.72,.9),vec3(.17,.18,.5),pow(h,.8));float b=vn(u*1.6)*.6+vn(u*5.)*.4;c=mix(c,vec3(.48,.38,.7),.35*smoothstep(.45,.8,b));c=mix(c,vec3(.86,.82,.93),.3*(1.-smoothstep(.2,.55,b))*(1.-h));c*=.94+.1*vn(u*14.);c=mix(mix(vec3(.9,.88,.91),vec3(.72,.72,.8),h),c,farFill);}gl_FragColor=vec4(c*mix(.72,1.,ceremony),1.);

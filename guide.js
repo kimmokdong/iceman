@@ -1,11 +1,11 @@
 // 남은 곳 안내(PRD 8-3, UI 4-9)와 큰 나무 마무리(PRD 10장)를 화면에 옮긴다. 흐름 단계는 flow.js(혼자) 또는 서버가 정한다.
 // 80%: 요정이 가장 많이 남은 구역을 말하고, 그쪽이 화면 밖이면 화면 가장자리 화살표. 90%(1장): 가운데 큰 나무로 모이기.
-// 95%: 남은 물체 위에 옅은 빛기둥(10초 켜졌다 꺼짐). 자동 채움: 「마지막 색은 제가 도울게요!」. 화살표 방향은 학생마다 자기 화면에서 센다.
+// 95%: 남은 물체 위에 옅은 빛기둥(30초, 자동 채움까지). 자동 채움: 「마지막 색은 제가 도울게요!」. 화살표 방향은 학생마다 자기 화면에서 센다.
 // shortcut: 진행 띠 조각 테두리 빛남·HUD 별 반짝임은 빠졌다. 진행 표시를 띠로 정하면(UI 4-2, 9장 비교) 그때 붙인다.
 import * as T from "three";
 
 const SAY_EVERY = 20, // 같은 안내를 다시 말하는 간격(초, hud GAP guide와 같다)
-  PILLAR_ON = 10; // 빛기둥 켜짐·꺼짐 각각(초)
+  PILLAR_ON = 30; // 빛기둥 켜짐·꺼짐 각각(초). 자동 채움(flow.js AUTO_WAIT)까지 내내 켜져 있다
 
 const pillarGeo = new T.CylinderGeometry(1, 1, 26, 24, 1, true).translate(0, 13, 0),
   pillarMat = new T.ShaderMaterial({
@@ -123,7 +123,7 @@ export function guideFx({ scene, camera, hud, things, zones, finale }) {
           arrow.style.transform = `translate(${innerWidth / 2 + px * k - 28}px, ${Math.max(170, innerHeight / 2 - py * k) - 28}px) rotate(${Math.atan2(px, py)}rad)`;
         }
       }
-      // 빛기둥: 10초 켜졌다 10초 꺼짐, 1초에 걸쳐 밝아지고 어두워진다. 완성된 물체 위의 기둥은 걷는다.
+      // 빛기둥: 30초 켜졌다 30초 꺼짐, 1초에 걸쳐 밝아지고 어두워진다. 완성된 물체 위의 기둥은 걷는다.
       if (pillars.length) {
         pillars = pillars.filter((p) => !p.t.done || (p.m.removeFromParent(), false));
         pillarT = (pillarT + dt) % (PILLAR_ON * 2);

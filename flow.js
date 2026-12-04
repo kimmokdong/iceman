@@ -1,5 +1,5 @@
 // 장 진행 흐름(PRD 8-3, 8-4, 10장 마무리). 서버와 혼자 놀기가 같이 쓴다(Three.js 없음).
-// 80% 남은 곳 안내 → 90% 큰 나무 마무리(1장) → 95% 빛기둥 → 남은 물체가 1%(최소 1개) 이하로 30초면 자동 채움 → 100% 장 끝.
+// 80% 남은 곳 안내 → 90% 큰 나무 마무리(1장) → 95% 빛기둥 → 95% 넘고 30초면 100%가 아니어도 자동 채움(빛기둥으로 찾아볼 틈을 준 뒤) → 100% 장 끝.
 // 마무리 물체(큰 나무)는 90%까지 칠해지지 않고(held) 완성 판정도 미룬다(core.hold). 그것이 완성되면 남은 물체가 모두 번지며 채워진다.
 export const GUIDE = 0.8,
   FINALE = 0.9,
@@ -40,7 +40,7 @@ export function chapterFlow({ core, finale = null, finishOnPaint = true }) {
       // 큰 나무가 깨어나면 숲 전체가 마무리 번짐으로 물든다(이것이 100%)
       if (finale != null && step >= 90 && things[finale].done && n > 0) out.push(...fillRest());
       else {
-        wait = n > 0 && n <= Math.max(1, Math.ceil(things.length * 0.01)) && !core.hold.size ? wait + dt : 0;
+        wait = n > 0 && p >= PILLARS - 1e-9 && !core.hold.size ? wait + dt : 0;
         if (wait >= AUTO_WAIT) out.push({ t: "auto" }, ...fillRest());
       }
       if (finishOnPaint && !left()) out.push({ t: "clear" }), (step = 100);

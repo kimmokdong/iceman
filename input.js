@@ -24,12 +24,19 @@ export function inputManager({ canvas, camera, paint, onEmote }) {
   ui.innerHTML =
     '<div id="stick"><i></i></div>' +
     '<button id="fireBtn" type="button" aria-label="붓으로 쏘기">' +
-    '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M30 6l12 12-16 16-6 2 2-6z" fill="#ffd77a"/><path d="M18 30l-8 8c-2 2-4 3-6 2 1-2 0-4 2-6l8-8z" fill="#8a5a3c"/></svg>' +
-    "</button>";
+    '<img src="/assets/ui/icon-fire.png" alt="">' +
+    "</button>" +
+    // 감정 버튼(UI 5장, 축제·대기만 CSS로 보인다): 누르면 둘레에 72px 버튼 4개(1~4와 같은 차례)
+    '<button id="emoteBtn" type="button" aria-label="감정" aria-expanded="false"><img src="/assets/ui/icon-snowman.png" alt=""></button>' +
+    '<div id="emoteWheel" hidden>' +
+    [["점프", "jump"], ["춤", "dance"], ["손 흔들기", "wave"], ["환호", "cheer"]].map(([name, icon], i) => `<button type="button" data-emote="${i + 1}" aria-label="${name}"><img src="/assets/ui/emote-${icon}.png" alt=""></button>`).join("") +
+    "</div>";
   document.body.append(ui);
   const stick = ui.querySelector("#stick"),
     knob = stick.querySelector("i"),
     fireBtn = ui.querySelector("#fireBtn"),
+    emoteBtn = ui.querySelector("#emoteBtn"),
+    wheel = ui.querySelector("#emoteWheel"),
     stickMove = { x: 0, y: 0 }, // 조이스틱
     move = { x: 0, y: 0 }, // 공통 동작: 키보드 + 조이스틱(길이 1까지)
     keys = new Set(),
@@ -48,7 +55,21 @@ export function inputManager({ canvas, camera, paint, onEmote }) {
     if (![...fingers.values()].some((f) => f.role === "stick")) place(150 * scale, innerHeight - 150 * scale);
     fireBtn.style.left = innerWidth - 150 * scale + "px";
     fireBtn.style.top = innerHeight - 170 * scale + "px";
+    // 감정 버튼 (1060, 688). 바퀴는 왼쪽 위로 반지름 100(발사 버튼과 겹치지 않게)
+    let ex = innerWidth - 306 * scale,
+      ey = innerHeight - 80 * scale;
+    emoteBtn.style.left = ex + "px";
+    emoteBtn.style.top = ey + "px";
+    wheel.querySelectorAll("button").forEach((b, i) => {
+      let a = Math.PI * (0.875 + i * 0.25);
+      b.style.left = ex + Math.cos(a) * 100 * scale + "px";
+      b.style.top = ey + Math.sin(a) * 100 * scale + "px";
+    });
   }
+  const openWheel = (v) => {
+    wheel.hidden = !v;
+    emoteBtn.setAttribute("aria-expanded", v);
+  };
   function place(x, y) {
     stick.style.left = x + "px";
     stick.style.top = y + "px";
@@ -96,6 +117,10 @@ export function inputManager({ canvas, camera, paint, onEmote }) {
       setTouch(true);
       if (!touch) return;
       e.preventDefault();
+      let pick = e.target.closest?.("[data-emote]");
+      if (pick) onEmote?.(+pick.dataset.emote);
+      if (pick || e.target.closest?.("#emoteBtn")) return openWheel(!pick && wheel.hidden);
+      openWheel(false);
       let f = { role: "look", x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, t: 0, moved: false },
         has = (r) => [...fingers.values()].some((o) => o.role === r);
       if (e.target.closest?.("#fireBtn") && opts.mode !== "C" && !has("fire")) {

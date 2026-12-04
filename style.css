@@ -367,9 +367,19 @@ body.touchMode, body.touchMode canvas { touch-action: none; overscroll-behavior:
   padding: 0; border: 0; background: none; pointer-events: auto; touch-action: none; -webkit-tap-highlight-color: transparent; }
 #fireBtn::before { content: ""; position: absolute; inset: calc(8px * var(--hud)); border-radius: 50%; background: rgba(251, 246, 236, 0.9);
   border: 3px solid #e2b55a; box-shadow: 0 3px 12px rgba(60, 50, 80, 0.3); transition: transform 0.08s; }
-#fireBtn svg { position: relative; width: 46%; height: 46%; }
+#fireBtn img { position: relative; width: 52%; height: 52%; pointer-events: none; }
 #fireBtn.on::before { transform: scale(0.92); background: #fff3cf; }
 #fireBtn[hidden] { display: none; }
+/* 감정 버튼과 바퀴(UI 5장): 축제·대기 때만 */
+:is(#emoteBtn, #emoteWheel button) { position: absolute; width: max(56px, calc(72px * var(--hud))); height: max(56px, calc(72px * var(--hud))); translate: -50% -50%; padding: 0; border: 0; border-radius: 50%;
+  background: rgba(251, 246, 236, 0.92); box-shadow: 0 4px 12px rgba(40, 30, 50, 0.3); font-size: calc(30px * var(--hud)); line-height: 1; pointer-events: auto; touch-action: none; }
+#emoteBtn[aria-expanded="true"] { background: #fff3cf; }
+:is(#emoteBtn, #emoteWheel button) img { width: 78%; height: 78%; pointer-events: none; }
+/* 축제에는 발사 버튼이 눈덩이를 던진다 */
+body:has(#hud[data-state="festival"]) #fireBtn img { display: none; }
+body:has(#hud[data-state="festival"]) #fireBtn::after { content: ""; position: absolute; inset: 32%; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fff 0 30%, #dbe7f2 75%); box-shadow: 0 0 0 2px #b9c8d8; }
+#emoteWheel[hidden] { display: none; }
+body:not(:has(#hud:is([data-state="festival"], [data-state="wait"]))) :is(#emoteBtn, #emoteWheel) { display: none; }
 #touchTest { position: fixed; left: 12px; top: 128px; z-index: 6; padding: 8px 10px; border-radius: 12px; background: rgba(40, 34, 52, 0.78); color: #fff; font-size: 13px; }
 #touchTest p { margin: 4px 0; display: flex; gap: 6px; align-items: center; }
 #touchTest button { min-width: 44px; min-height: 36px; border: 0; border-radius: 8px; background: #fbf6ec; color: #3b3145; font: inherit; }
@@ -398,11 +408,11 @@ body.touchMode, body.touchMode canvas { touch-action: none; overscroll-behavior:
 #hud .banner { position: absolute; left: 16px; top: 16px; max-width: 400px; /* 설계 440px은 1366 화면에서 진행 띠(520)와 겹쳐 줄였다 */ display: flex; align-items: center; gap: 12px; padding: 10px 18px 14px 12px;
   background: #fbf6ec; border-radius: 6px 6px 14px 10px; box-shadow: 0 6px 16px rgba(60, 44, 70, 0.2);
   clip-path: polygon(0 0, 100% 0, 100% 86%, 92% 100%, 80% 90%, 62% 100%, 45% 91%, 28% 100%, 12% 92%, 0 100%); transition: all 0.4s; }
-#hud .banner .book { width: 28px; height: 28px; flex: none; border-radius: 4px; background: linear-gradient(90deg, #c98a4b 0 48%, #8a5a3c 48% 52%, #c98a4b 52%); transition: all 0.4s; }
+#hud .banner .book { width: 32px; height: 32px; flex: none; background: url("/assets/ui/icon-book.png") center / contain no-repeat; transition: all 0.4s; }
 #hud .banner b { display: block; font-size: 0; font-weight: 700; transition: font-size 0.4s; }
 #hud .banner span { display: block; font-size: 16px; }
 #hud .banner.big { padding: 16px 26px 20px 16px; }
-#hud .banner.big .book { width: 52px; height: 52px; }
+#hud .banner.big .book { width: 56px; height: 56px; }
 #hud .banner.big b { font-size: 20px; margin-bottom: 4px; white-space: nowrap; }
 #hud .banner.big span { font-size: 18px; }
 #hud .eventRibbon { position: absolute; top: 14px; left: 50%; translate: -50% 0; width: min(480px, 84vw); min-height: 64px; display: grid; place-items: center; color: white; background: #a93048; font-size: 24px; font-weight: 700; clip-path: polygon(0 0, 100% 0, 96% 50%, 100% 100%, 0 100%, 4% 50%); animation: eventRibbon 3.6s both; }
@@ -411,8 +421,7 @@ body.touchMode, body.touchMode canvas { touch-action: none; overscroll-behavior:
 @keyframes eventRibbonFade { 0%, 100% { opacity: 0; } 8.33%, 91.67% { opacity: 1; } }
 #hud .people { position: absolute; right: 84px; top: 20px; height: 40px; padding: 0 14px; display: flex; align-items: center; gap: 6px; border-radius: 20px;
   background: rgba(251, 246, 236, 0.9); font-size: 18px; }
-#hud .people i { width: 18px; height: 24px; background: radial-gradient(circle at 50% 30%, #fff 0 5px, transparent 6px), radial-gradient(circle at 50% 72%, #fff 0 8px, transparent 9px);
-  filter: drop-shadow(0 0 1px #6b5d75); }
+#hud .people i { width: 28px; height: 28px; background: url("/assets/ui/icon-snowman.png") center / contain no-repeat; }
 /* 조준점 4상태(UI 4-4): 색만이 아니라 모양도 다르게 */
 #hud .crosshair { position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; margin: -22px 0 0 -22px; }
 #hud .crosshair::before { content: ""; position: absolute; left: 50%; top: 50%; border-radius: 50%; transform: translate(-50%, -50%); }
@@ -429,15 +438,11 @@ body.touchMode, body.touchMode canvas { touch-action: none; overscroll-behavior:
 @keyframes aimHit { 50% { transform: translate(-50%, -50%) scale(1.25); } }
 /* 요정 말풍선(UI 4-7) */
 #hud .fairy { position: absolute; left: 50%; bottom: 104px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; max-width: 520px; }
-/* 요정 얼굴(UI 4-7): 물방울 몸 64px, 표정 넷(눈은 ::before, 입은 ::after) */
-#hud .fairy i { position: relative; width: 64px; height: 64px; flex: none; border-radius: 50% 50% 46% 46%; background: radial-gradient(circle at 38% 34%, #ffffff 0 14%, #d9f1ff 40%, #9fd3f0 70%, rgba(159, 211, 240, 0.25) 74%, transparent 76%); animation: bob 2s ease-in-out infinite; }
-#hud .fairy i::before { content: ""; position: absolute; left: 20px; top: 26px; width: 6px; height: 8px; border-radius: 50%; background: #3a3148; box-shadow: 18px 0 0 #3a3148; }
-#hud .fairy i::after { content: ""; position: absolute; left: 25px; top: 38px; width: 14px; height: 7px; border: 2.5px solid #3a3148; border-top: 0; border-radius: 0 0 12px 12px; }
-#hud .fairy i[data-face="surprise"]::after { left: 28px; width: 8px; height: 8px; border: 2.5px solid #3a3148; border-radius: 50%; }
-#hud .fairy i[data-face="worry"]::after { top: 41px; border: 2.5px solid #3a3148; border-bottom: 0; border-radius: 12px 12px 0 0; }
-#hud .fairy i[data-face="worry"]::before { height: 6px; top: 27px; }
-#hud .fairy i[data-face="cheer"]::before { height: 4px; top: 28px; border-radius: 6px 6px 0 0; }
-#hud .fairy i[data-face="cheer"]::after { width: 16px; left: 24px; height: 9px; background: #e9788a; }
+/* 요정 얼굴(UI 4-7): 물방울 몸 그림 72px, 표정 넷(public/assets/ui/fairy-*.png) */
+#hud .fairy i { width: 72px; height: 72px; flex: none; background: url("/assets/ui/fairy-joy.png") center / contain no-repeat; animation: bob 2s ease-in-out infinite; }
+#hud .fairy i[data-face="surprise"] { background-image: url("/assets/ui/fairy-surprise.png"); }
+#hud .fairy i[data-face="worry"] { background-image: url("/assets/ui/fairy-worry.png"); }
+#hud .fairy i[data-face="cheer"] { background-image: url("/assets/ui/fairy-cheer.png"); }
 #hud .fairy p { margin: 0; padding: 12px 20px; border-radius: 18px; background: rgba(251, 246, 236, 0.95); box-shadow: 0 4px 14px rgba(60, 44, 70, 0.2); font-size: 20px; white-space: nowrap; }
 #hud .fairy p small { display: block; margin-top: 3px; font-size: 16px; color: #6b5d73; }
 #hud .fairy p small[hidden] { display: none; }
@@ -446,15 +451,13 @@ body.touchMode, body.touchMode canvas { touch-action: none; overscroll-behavior:
 /* 물감병(UI 4-3) */
 #hud .bottle { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; padding: 6px 16px 6px 10px;
   border-radius: 20px; background: rgba(251, 246, 236, 0.82); }
-#hud .bottle svg { width: 48px; height: 64px; overflow: visible; }
+#hud .bottle svg { width: 64px; height: 64px; overflow: visible; }
 #hud .bottle .level { transition: y 0.25s; }
-#hud .bottle .glass { fill: rgba(255, 255, 255, 0.25); stroke: #6b5d75; stroke-width: 2; }
-#hud .bottle .cork { fill: #b98a5a; }
 #hud .bottle b { font-size: 20px; min-width: 2ch; }
 #hud .bottle em { position: absolute; right: -4px; top: -10px; font-style: normal; font-weight: 700; color: #3c9b5a; }
 #hud .bottle em.rise { animation: rise 0.6s ease-out forwards; }
 @keyframes rise { from { transform: translateY(6px); opacity: 1; } to { transform: translateY(-18px); opacity: 0; } }
-#hud .bottle.low .glass { stroke: #ff9a3c; }
+#hud .bottle.low svg { filter: drop-shadow(0 0 4px #ff9a3c); }
 #hud .bottle.low .level { animation: blink 1s ease-in-out infinite; }
 @keyframes blink { 50% { opacity: 0.45; } }
 #hud .bottle.empty b { color: #9a93a3; }
@@ -511,7 +514,7 @@ body.touchMode, body.touchMode canvas { touch-action: none; overscroll-behavior:
 #hud .crosshair[hidden] { display: none; }
 /* 설정 톱니와 설정 창(UI 4-5) */
 #hud .gear { position: absolute; right: 16px; top: 12px; width: 56px; height: 56px; padding: 0; border: 0; border-radius: 50%; pointer-events: auto; cursor: pointer;
-  background: rgba(251, 246, 236, 0.9) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%236b5d75' d='M19.4 13a7.5 7.5 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-1.7-1L15 3.5h-4l-.4 2.5a7 7 0 0 0-1.7 1l-2.4-1-2 3.4L6.6 11a7.5 7.5 0 0 0 0 2l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 1.7 1l.3 2.5h4l.4-2.5a7 7 0 0 0 1.7-1l2.4 1 2-3.4zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z' transform='translate(-1 0)'/%3E%3C/svg%3E") center / 28px no-repeat; }
+  background: rgba(251, 246, 236, 0.9) url("/assets/ui/icon-gear.png") center / 38px no-repeat; }
 #hud .settings { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 380px; padding: 20px 24px; border-radius: 18px; pointer-events: auto;
   background: #fbf6ec; box-shadow: 0 12px 40px rgba(40, 30, 50, 0.35); display: grid; gap: 14px; z-index: 2; }
 #hud .settings[hidden] { display: none; }
@@ -529,8 +532,8 @@ body.touchMode, body.touchMode canvas { touch-action: none; overscroll-behavior:
 header ~ #hud .gear { top: 84px; }
 header ~ #hud .people { top: 92px; }
 /* 대기(방에서 선생님 시작 전): 둘러볼 수 있게 화면을 덮지 않고 위에 글만 띄운다 */
-#hud .veil.wait { display: none; inset: auto 0 auto 0; top: 18%; background: none; pointer-events: none; font-size: 30px; font-weight: 700; text-shadow: 0 2px 10px rgba(40, 30, 50, 0.7); }
-#hud[data-state="wait"] .veil.wait { display: grid; }
+#hud :is(.veil.wait, .veil.ending) { display: none; inset: auto 0 auto 0; top: 18%; background: none; pointer-events: none; font-size: 30px; font-weight: 700; text-shadow: 0 2px 10px rgba(40, 30, 50, 0.7); }
+#hud[data-state="wait"] .veil.wait, #hud[data-state="ending"] .veil.ending { display: grid; }
 /* 다른 학생 이름표(가까운 친구만) */
 #peerNames { position: fixed; inset: 0; pointer-events: none; z-index: 1; }
 #peerNames span { position: absolute; left: 0; top: 0; padding: 2px 8px; border-radius: 8px; background: rgba(251, 246, 236, 0.85); color: #3b3145; font-size: 14px; font-weight: 700; white-space: nowrap; }
@@ -547,6 +550,11 @@ header ~ #hud .people { top: 92px; }
 #cutSub { position: fixed; left: 50%; bottom: 9vh; transform: translateX(-50%); z-index: 6; max-width: 80vw; padding: 12px 26px;
   background: rgba(40, 30, 52, 0.62); color: #fffaf0; border-radius: 14px; font-size: 24px; line-height: 1.45; text-align: center;
   white-space: pre-line; pointer-events: none; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.4); }
+/* 프롤로그(PRD 9장): 자막 아래 기기별 작은 줄(UI 8장), 책장 속으로 들어갈 때 덮는 종이 빛, 혼자 놀기 건너뛰기 */
+#cutSub small { display: block; margin-top: 4px; font-size: 16px; opacity: 0.9; }
+#prologueFade { position: fixed; inset: 0; z-index: 5; background: #fbf2df; opacity: 0; pointer-events: none; }
+.skipCut { position: fixed; right: 20px; bottom: 20px; z-index: 7; min-height: 48px; padding: 0 20px; border: 2px solid #fff4da; border-radius: 16px;
+  background: rgba(40, 30, 52, 0.62); color: #fffaf0; font: 700 18px system-ui; cursor: pointer; }
 #storyBook { position: fixed; inset: 0; z-index: 5; background: rgba(60, 46, 70, 0.35); pointer-events: none; perspective: 1800px; }
 #storyBook .storyPage { position: absolute; inset: 7vh 9vw; padding: 2.2vh; background: #f6efe1; border-radius: 3px 8px 8px 3px;
   box-shadow: 0 18px 40px rgba(40, 28, 50, 0.4), inset 0 0 0 1px #e2d6bf; transform-origin: left center; backface-visibility: hidden; }
@@ -568,3 +576,21 @@ header ~ #hud .people { top: 92px; }
 @keyframes pageIn { from { opacity: 0; transform: scale(1.08); } }
 /* 컷신·엔딩에는 터치 조이스틱과 발사 버튼도 숨긴다 */
 body:has(#hud:is([data-state="cutscene"], [data-state="ending"])) #touchUi { display: none; }
+body:has(#hud[data-state="lighting"]) #touchUi { display: none; }
+#hud[data-state="lighting"] .crosshair, #hud:is([data-state="lighting"], [data-state="festival"]) .fairy { display: none; }
+/* 축제 남은 시간(선생님이 켰을 때만, 위 가운데 20px) */
+#hud .festivalClock { position: absolute; top: 16px; left: 50%; translate: -50% 0; padding: 4px 14px; border-radius: 14px; background: rgba(251, 246, 236, 0.9); font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
+#hud .festivalClock[hidden] { display: none; }
+#hud .lightCount { position: fixed; inset: 0; display: grid; place-items: center; pointer-events: none;
+  font: 900 min(200px, 48vh)/1 Georgia, serif; color: #ffd27a; -webkit-text-stroke: 5px #fff4da; text-shadow: 0 5px 22px #583112; }
+#hud .lightCount[hidden] { display: none; }
+#hud .soloLights { position: fixed; left: 50%; bottom: 5%; transform: translateX(-50%); pointer-events: auto;
+  min-height: 64px; padding: 0 24px; border: 2px solid #fff4da; border-radius: 18px; background: #722a47; color: #fff4da; font: 700 20px system-ui; }
+/* 엔딩(PRD 16장): 찰칵 흰빛, 멈춘 수채 삽화, 단체사진 이름표, 표지의 사진 내려받기(왼쪽 아래) */
+#endingFlash { position: fixed; inset: 0; z-index: 6; background: #fffdf6; opacity: 0; pointer-events: none; }
+#endingStill { position: fixed; inset: 0; z-index: 5; opacity: 0; pointer-events: none; }
+#endingStill img { width: 100%; height: 100%; object-fit: cover; }
+#endingNames { position: fixed; inset: 0; pointer-events: none; z-index: 1; }
+#endingNames span { position: absolute; left: 0; top: 0; padding: 2px 8px; border-radius: 8px; background: rgba(251, 246, 236, 0.85); color: #3b3145; font-size: 12px; font-weight: 700; white-space: nowrap; }
+#endingNames span[hidden] { display: none; }
+.skipCut.endingSave { right: auto; left: 20px; }
