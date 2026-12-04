@@ -11,7 +11,8 @@ const BOTTLE =
 // 설정은 이 기기에 저장해 다음에 열어도 그대로다. defaults는 저장된 값이 없을 때(크롬북 터치패드는 감도 1.3).
 const SAVED = "iceman.settings",
   RANK = { tutorial: 0, goal: 1, guide: 1, ammo: 2, hint: 2, praise: 3 },
-  GAP = { ammo: 15, guide: 20, praise: 10 };
+  GAP = { ammo: 15, guide: 20, praise: 10 },
+  BOSS_GOALS = { rain: "잉크 비를 피해요!", mobs: "몬스터를 정화해요!", cover: "팔을 내리면 다시 쏴요!" };
 export function createHud({ title, goal, max = 30, defaults = {}, onSettings, onContinue }) {
   const root = document.createElement("div");
   root.id = "hud";
@@ -32,6 +33,15 @@ export function createHud({ title, goal, max = 30, defaults = {}, onSettings, on
     '<div class="veil pause" hidden>선생님을 봐 주세요</div>' +
     '<div class="veil wait">선생님이 시작하면 함께 출발해요</div>';
   document.body.append(root);
+  const boss = document.createElement("div");
+  boss.className = "bossDisplay";
+  boss.innerHTML = '<span class="bossPortrait" aria-hidden="true"><i class="cloud"></i><i class="crown"></i><i class="eyes"></i><i class="orb"></i><i class="arm"></i><i class="milestone">★</i></span><b>색 구슬을 맞혀요!</b>';
+  root.querySelector(".progressSlot").append(boss);
+  const ice = document.createElement("div");
+  ice.className = "iceStatus";
+  ice.setAttribute("role", "status");
+  ice.textContent = "❄ 얼어붙었어요!";
+  root.append(ice);
   const $ = (s) => root.querySelector(s),
     banner = $(".banner"),
     cross = $(".crosshair"),
@@ -90,6 +100,16 @@ export function createHud({ title, goal, max = 30, defaults = {}, onSettings, on
   return {
     root,
     progressSlot: $(".progressSlot"),
+    boss(state, combo = false) {
+      const fill = state.points / state.goal;
+      boss.style.setProperty("--spread", `${Math.pow(fill, .72) * 62}px`);
+      boss.classList.toggle("rainbow", state.stage === 3);
+      boss.classList.toggle("help", state.help);
+      boss.classList.toggle("covered", state.action === "cover");
+      const goal = boss.querySelector("b"), text = BOSS_GOALS[state.action] ?? "색 구슬을 맞혀요!";
+      if (goal.textContent !== text) goal.textContent = text;
+      if (combo) pulse(boss, "splash");
+    },
     openSettings: () => (panel.hidden = false),
     closeSettings: () => (panel.hidden = true),
     settingsOpen: () => !panel.hidden,
@@ -112,6 +132,14 @@ export function createHud({ title, goal, max = 30, defaults = {}, onSettings, on
     },
     people(n) {
       $(".people b").textContent = n;
+    },
+    ribbon(text) {
+      const el = document.createElement("div");
+      el.className = "eventRibbon";
+      el.setAttribute("role", "status");
+      el.textContent = text;
+      el.addEventListener("animationend", () => el.remove(), { once: true });
+      root.append(el);
     },
     // 조준점 4상태(UI 4-4): restore 복원 가능, monster 몬스터, done 이미 복원됨, far 사거리 밖
     aim(state) {

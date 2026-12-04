@@ -57,7 +57,16 @@ export function chapterTransition({ renderer, render, game, player, room, chapte
       if (!book) return;
       let next = page("next", "<b></b><small></small>");
       next.querySelector("b").textContent = e.next.title;
-      next.querySelector("small").textContent = e.next.note;
+      if (e.next.illustration) {
+        let img = document.createElement("img");
+        img.src = e.next.illustration;
+        img.alt = "";
+        next.prepend(img);
+        next.classList.add("illustrated");
+      }
+      let note = next.querySelector("small");
+      if (e.next.note) note.textContent = e.next.note;
+      else note.remove();
       book.prepend(next); // 넘어가는 쪽 아래에 깔린다
       let top = book.querySelector(".snap");
       if (since === Infinity) top.remove();

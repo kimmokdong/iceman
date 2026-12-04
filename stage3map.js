@@ -1,0 +1,43 @@
+// 왕궁 지도(PRD 12장). 서버와 브라우저가 같이 쓴다. 남쪽(+z)이 출발 쪽이다.
+export const HALF = 40,
+  PLAZA = 11,
+  FACE = Math.PI,
+  spawn = [0, 17],
+  BOSS = [0, -29, 4.6], // 계단 위 보스 몸의 중심
+  DROP_RATE = 0.3,
+  SPRING_REST = 20000; // ms
+
+export const ZONES = ["왕실 정원", "분수 정원", "깃발 계단", "조각상 뜰", "보스 광장"];
+export const QUAD = [[-1, 1], [-1, -1], [1, -1], [1, 1]];
+export const SEALS = QUAD.map(([sx, sz], i) => [sx * 19, sz * 32, i]);
+export const HOLES = QUAD.map(([sx, sz], i) => [sx * 28, sz * 33, i]);
+export const SPRINGS = QUAD.map(([sx, sz]) => [sx * 6, sz * 23]);
+
+// 성벽과 북쪽 왕궁 계단 안으로 들어가지 않는다.
+export const inside = (x, z) => Math.abs(x) < 38.6 && z < 38.6 && z > -38.6 && (z > -27 || Math.abs(x) > 13);
+export function zoneAt(x, z) {
+  if (Math.hypot(x, z) < PLAZA) return 4;
+  return x < 0 ? (z > 0 ? 0 : 1) : z < 0 ? 2 : 3;
+}
+
+export function spot(random = Math.random) {
+  for (;;) {
+    let x = (random() * 2 - 1) * 38, z = (random() * 2 - 1) * 38;
+    if (inside(x, z)) return [x, z];
+  }
+}
+
+// 되찾은 구역의 봉인석은 색을 또 빼앗겨도 꺼지지 않는다.
+export function wakeSeals(things, lit) {
+  return SEALS.flatMap(([, , i]) => {
+    if (lit[i]) return [];
+    let zone = things.filter((t) => t.zone === i);
+    if (!zone.length || zone.filter((t) => t.done).length / zone.length < 0.8) return [];
+    lit[i] = true;
+    return [i];
+  });
+}
+
+export function springAt(x, z, ready, now) {
+  return SPRINGS.findIndex(([sx, sz], i) => now >= ready[i] && Math.hypot(x - sx, z - sz) < 2);
+}

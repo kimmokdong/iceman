@@ -1,7 +1,7 @@
 import * as T from "three";
 import { plazaCamera } from "./camera.js";
 import { settings as s, material, syncArt, uni } from "./art.js";
-import { flatGround } from "./world.js";
+import { flatGround, floorY } from "./world.js";
 import { figure } from "./crowd.js";
 import { pose } from "./motion.js";
 import { watercolor } from "./watercolor.js";
@@ -9,6 +9,7 @@ import { paintGame, sceneSurface } from "./paintgame.js";
 import { packBake, parseBake } from "./paintcore.js";
 import { buildForest } from "./stage1.js";
 import { buildVillage } from "./stage2.js";
+import { buildPalace } from "./stage3.js";
 import { inputManager } from "./input.js";
 import { testRow, clearTests } from "./testpanel.js";
 import { qualityManager, TIERS } from "./quality.js";
@@ -17,12 +18,14 @@ import { shotSeed, figureLook } from "./protocol.js";
 import { spiritLife } from "./spirits.js";
 import { tutorial } from "./tutorial.js";
 import { cutPlayer } from "./cutplayer.js";
+import { CUTS } from "./cutscenes.js";
 import { chapterTransition } from "./transition.js";
 
 // 장 목록(설계 3장). 장마다 장면을 짓는 함수와 미리 구운 표면 격자 주소. 2장부터 여기에 더한다.
 const CHAPTERS = {
   1: { build: buildForest, bake: "/chapters/ch1.bake.bin" },
   2: { build: buildVillage, bake: "/chapters/ch2.bake.bin" },
+  3: { build: buildPalace, bake: "/chapters/ch3.bake.bin" },
 };
 
 // 장면 하나를 통째로 지운다: 메시의 도형·재질·재질 속 텍스처를 GPU에서 내린다.
@@ -98,8 +101,9 @@ export async function start({ online = null } = {}) {
     // 출발 때 보는 방향(장마다, 기본은 -z). 카메라는 눈사람 뒤 3.8m, 오른쪽으로 1.2m
     const face = world.face ?? Math.PI;
     player.rotation.y = face;
-    controls.target.set(px, 1.05, pz);
-    camera.position.set(px - Math.sin(face) * 3.8 - Math.cos(face) * 1.2, 2.4, pz - Math.cos(face) * 3.8 + Math.sin(face) * 1.2);
+    let palace = world.palace, back = palace ? 6.8 : 3.8, side = palace ? .65 : 1.2;
+    controls.target.set(px, palace ? 1.8 : 1.05, pz);
+    camera.position.set(px - Math.sin(face) * back - Math.cos(face) * side, palace ? 3.05 : 2.4, pz - Math.cos(face) * back + Math.sin(face) * side);
     // 미리 구운 표면 격자(설계 4-1). ?bake로 열면 굽기 도구가 쓰도록 굽지 않은 채로 시작한다.
     if (!new URLSearchParams(location.search).has("bake"))
       world.bake = await fetch(def.bake)
@@ -109,9 +113,10 @@ export async function start({ online = null } = {}) {
     const w = online?.welcome,
       net = online && {
         seed: (no) => shotSeed(w.seed, w.id, no),
-        shot: (no, cell, mob) => online.net.send(mob === undefined ? { t: "shot", no, cell } : { t: "shot", no, cell, mob }),
+        shot: (no, cell, mob, orb, rescue) => online.net.send({ t: "shot", no, cell, mob, orb, rescue }),
       };
-    const game = paintGame({ scene, camera, controls, renderer, world, player, skip: [player], isWalk: () => true, isBook: () => true, onSettings: settings, net });
+    const skip = world.palace ? [player, world.palace.root] : [player];
+    const game = paintGame({ scene, camera, controls, renderer, world, player, skip, isWalk: () => true, isBook: () => true, onSettings: settings, net });
     const input = inputManager({ canvas: renderer.domElement, camera, paint: game });
     testRow("진행 표시", [["A 띠", "A"], ["B 카드", "B"]], () => game.progressUi(), (k) => game.progressUi(k));
     let preset = 0;
@@ -137,17 +142,71 @@ export async function start({ online = null } = {}) {
     // 장 전환 컷신(PRD 13장): 방에서는 서버가 시작 시각을 보내고(서버 시각), 혼자 할 때는 장이 끝나면 바로 튼다.
     // 혼자 할 때는 컷신이 끝나면 다음 장을 바로 불러온다(방에서는 서버가 다음 장 welcome을 보낸다)
     const tr = chapterTransition({ renderer, render: () => wash(scene, camera), game, player, room, chapter: id, onEnd: () => !online && CHAPTERS[id + 1] && setTimeout(() => changeChapter(id + 1), 1500) }),
-      cut = cutPlayer({ camera, handlers: tr.handlers }),
       serverNow = () => online.net.serverNow(),
-      soloNow = () => performance.now();
+      soloNow = () => performance.now(),
+      bossCamera = new T.Vector3(),
+      intro = (def) => def === CUTS.bossIntro;
+    let bossShown = false;
+    const showBoss = (banner) => {
+      if (bossShown) return;
+      bossShown = true;
+      world.palace.descend(5);
+      uni.farFill.value = 1;
+      if (!room) {
+        game.soloBoss();
+        game.block(false);
+      }
+      game.hud.state("boss");
+      if (banner) game.hud.ribbon("보스가 내려왔어요!");
+    };
+    const cut = cutPlayer({ camera, handlers: world.palace ? {
+      ...tr.handlers,
+      begin(def) {
+        if (intro(def)) game.aim(false);
+        tr.handlers.begin();
+        if (intro(def)) bossCamera.copy(camera.position);
+        else world.palace.descend(5);
+      },
+      frame(def, t) {
+        if (!intro(def)) return world.palace.purify(t);
+        world.palace.descend(t);
+        uni.farFill.value = T.MathUtils.smoothstep(t, .5, 4.8);
+      },
+      snapPage(e, since) {
+        world.palace.purify(e.at);
+        uni.farFill.value = 1;
+        tr.handlers.snapPage(e, since);
+      },
+      end(def) {
+        if (!intro(def)) {
+          world.palace.purify(def.dur);
+          return tr.handlers.end();
+        }
+        camera.position.copy(bossCamera);
+        camera.lookAt(controls.target);
+        controls.update();
+        showBoss(true);
+      },
+    } : tr.handlers });
     if (room) {
       room.onCut = (m) => {
         if (m.t !== "cutsceneSkip") cut.play(m.id, m.at, serverNow);
         if (m.t === "cutsceneSkip" || m.skipped) cut.skip();
       };
+      if (world.palace) {
+        room.onBoss = (banner = true) => {
+          if (cut.id() === "bossIntro") cut.skip();
+          else showBoss(banner);
+        };
+        if (w.phase === "boss") showBoss(false);
+      }
       if (w.cut) room.onCut({ t: "cutscene", ...w.cut });
-    } else game.onClear(() => cut.play(`ch${id}end`, soloNow() + 500, soloNow));
-    ch = { id, scene, world, player, game, input, free, room, spirits, learn, cut, tr };
+    } else if (world.palace) {
+      game.onBossReady(() => cut.play("bossIntro", soloNow() + 500, soloNow));
+      game.onPurified(() => cut.play("ch3end", soloNow() + 500, soloNow));
+    }
+    else game.onClear(() => cut.play(`ch${id}end`, soloNow() + 500, soloNow));
+    ch = { id, scene, world, player, game, input, free, room, spirits, learn, cut, tr, skip };
     game.quality(TIERS[quality.tier()]);
     settings(game.settings());
     Object.assign(window.lab, { paint: game, input, world, room, learn: ch.learn, cut });
@@ -181,6 +240,7 @@ export async function start({ online = null } = {}) {
     const { scene, world, player, game, input, free } = ch;
     quality.frame(raw, now);
     ch.tr.update(dt);
+    world.palace?.update(dt);
     // 컷신 중에는 카메라를 재생기가 잡고, 걷기·조준·카메라 끌기는 쉰다(칠하기 번짐·정령·다른 학생은 계속 돈다)
     if (ch.cut.active()) {
       game.update(dt);
@@ -193,7 +253,7 @@ export async function start({ online = null } = {}) {
     }
     // 키보드는 걷기 3, Shift 달리기 5. 조이스틱은 민 만큼 0~4(첫 값, M0 시험에서 정함).
     input.update(dt);
-    let still = game.paused(), // 설정 창이 열린 동안 내 눈사람만 멈춘다
+    let still = game.paused() || game.frozen() || (ch.id === 3 && game.hud.state() === "cutscene"),
       dx = still ? 0 : input.move.x,
       dz = still ? 0 : input.move.y,
       push = Math.hypot(dx, dz),
@@ -203,7 +263,7 @@ export async function start({ online = null } = {}) {
     axis.normalize();
     side.crossVectors(axis, camera.up).multiplyScalar(dx).addScaledVector(axis, dz).normalize().multiplyScalar(dt * speed);
     // 시험용(lab.walk): 그 자리까지 걷기 3m/s로 간다. 방에서는 순간 이동을 서버가 되돌리므로 걸어서 옮긴다.
-    if (autoTo) {
+    if (autoTo && !still) {
       side.set(autoTo[0] - px, 0, autoTo[1] - pz);
       let d = side.length();
       if (d < 0.05) (autoTo = null), side.set(0, 0, 0);
@@ -224,9 +284,10 @@ export async function start({ online = null } = {}) {
       pz = nz;
     }
     let p = pose({ x: px, z: pz, phase: 0, angle: 0 }, time, dx || dz ? "이동" : "대기");
-    player.position.set(px, p.y, pz);
-    player.rotation.z = p.tilt;
+    player.position.set(px, game.frozen() ? floorY(Math.hypot(px, pz)) : p.y, pz);
+    player.rotation.z = game.frozen() ? 0 : p.tilt;
     player.scale.set(1 / p.stretch, p.stretch, 1).multiplyScalar(0.82);
+    if (game.frozen()) player.scale.setScalar(.82);
     if (dx || dz) player.rotation.y = Math.atan2(side.x, side.z);
     ch.room?.update(dt, { x: px, z: pz, yaw: player.rotation.y, pitch: game.view().pitch, act: dx || dz ? 1 : 0 });
     let t0 = performance.now();
@@ -266,7 +327,7 @@ export async function start({ online = null } = {}) {
     // 굽기(tools/bake.mjs): 지금 장면의 표면 격자와 물체 목록을 파일 내용으로
     bake() {
       let st = ch.world.stage,
-        { occ, triangles } = sceneSurface(ch.scene, [ch.player], st.min, st.cells);
+        { occ, triangles } = sceneSurface(ch.scene, ch.skip, st.min, st.cells);
       return Array.from(packBake({ min: st.min, cells: st.cells, triangles, things: st.things, backdrop: st.backdrop, zones: st.zones, obstacles: ch.world.obstacles }, occ));
     },
     controls,

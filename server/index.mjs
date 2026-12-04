@@ -165,6 +165,7 @@ function onConnection(ws, req) {
       case "fill":
       case "next":
       case "skip":
+      case "help":
       case "pause":
       case "stats":
         return me.teacher && me.room?.teacherMessage(m);
@@ -188,7 +189,7 @@ function onConnection(ws, req) {
         me.seat = me.room.pick(ws, m.id, m.look) || null;
         return;
       case "shot":
-        return me.seat && me.room.shot(me.seat, m.no, m.cell, m.mob);
+        return me.seat && me.room.shot(me.seat, m.no, m.cell, m.mob, m.orb, m.rescue);
       case "resync":
         return me.seat && me.room.sendSnapshot(me.seat, true);
     }

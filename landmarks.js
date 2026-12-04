@@ -13,6 +13,98 @@ function relief(points, depth = 0.09) {
     bevelSegments: 1,
   });
 }
+export function castleGate(p, l, cx, cz) {
+  // 성문 아치는 중앙 통로를 비워 두고 돌 하나씩 쌓는다.
+  const metal = "#493742";
+  p(g.box, "#646987", cx, 4.12, cz - 3.5, 7.6, 2.4, 1.15);
+  p(g.box, "#b0bad6", cx, 5.35, cz - 3.5, 7.9, 0.23, 1.4);
+  for (let tower of [-1, 0, 1]) {
+    let x = cx + tower * 2.9,
+      y = tower ? 5 : 7;
+    p(g.pole, "#7e819d", x, y * 0.5, cz - 6, 1.16, y, 1.16);
+    p(g.cone, "#434e83", x, y + 1.3, cz - 6, 1.4, 2.7, 1.4);
+    l(g.box, "#ffc575", x, y - 0.7, cz - 4.87, 0.48, 0.88, 0.12);
+  }
+  for (let s of [-1, 1]) {
+    let x = cx + s * 4.0;
+    p(g.pole, "#646384", x, 3.4, cz, 1.7, 6.8, 1.7);
+    p(g.pole, "#9691af", x, 6.7, cz, 1.91, 0.55, 1.91);
+    for (let j = 0; j < 8; j++) {
+      let a = (j * Math.PI) / 4;
+      p(
+        g.box,
+        "#8e8fab",
+        x + Math.sin(a) * 1.6,
+        7.22,
+        cz + Math.cos(a) * 1.6,
+        0.66,
+        0.82,
+        0.66,
+        0,
+        a,
+      );
+      p(
+        g.box,
+        "#dbd9ec",
+        x + Math.sin(a) * 1.6,
+        7.65,
+        cz + Math.cos(a) * 1.6,
+        0.73,
+        0.14,
+        0.73,
+        0,
+        a,
+      );
+    }
+    p(g.pole, "#686a9a", x, 8.25, cz, 1.04, 2.1, 1.04);
+    p(g.cone, "#363a76", x, 10.63, cz, 1.58, 3.4, 1.58);
+    p(g.cone, "#bcbde7", x, 11.09, cz, 1.09, 2.52, 1.09);
+    l(g.box, "#ffbd54", x, 8.38, cz + 1, 0.44, 0.81, 0.1);
+    p(g.pole, metal, x, 12.56, cz, 0.055, 0.95, 0.055);
+    p(
+      relief([
+        [0, 0],
+        [0.85, -0.18],
+        [0, -0.38],
+      ]),
+      "#e6af58",
+      x,
+      12.95,
+      cz,
+      1,
+    );
+  }
+  for (let j = 0; j < 13; j++) {
+    let a = ((j + 0.5) * Math.PI) / 13;
+    p(
+      g.box,
+      ["#7e7792", "#8a829e"][j % 2],
+      cx + Math.cos(a) * 2.7,
+      2.55 + Math.sin(a) * 2.7,
+      cz,
+      0.85,
+      0.97,
+      1.45,
+      0,
+      0,
+      a - Math.PI * 0.5,
+    );
+  }
+  for (let s of [-1, 1])
+    p(g.box, "#71728c", cx + s * 2.75, 1.4, cz, 1.1, 2.8, 1.5);
+  for (let k = 0; k < 5; k++)
+    p(
+      g.box,
+      "#c8c4de",
+      cx,
+      0.1 + k * 0.12,
+      cz + 5.1 - k * 0.83,
+      5,
+      0.2 + k * 0.24,
+      0.87,
+    );
+}
+
 export function landmarks(p, l) {
   const ornament = star(),
     red = "#bc193e",
@@ -106,96 +198,7 @@ export function landmarks(p, l) {
   p(g.disc, "#dfc5ce", 0, 0.99, 0, 4.72, 0.12, 4.72);
   // 중앙 진입 방향을 비워 관객 사이로 트리를 읽을 수 있게 한다.
   // 바닥의 줄눈은 art.js의 월드 좌표 셰이더에서 그린다.
-  // 성문 아치는 중앙 통로를 비워 두고 돌 하나씩 쌓는다.
-  const cx = 10,
-    cz = -27;
-  p(g.box, "#646987", cx, 4.12, cz - 3.5, 7.6, 2.4, 1.15);
-  p(g.box, "#b0bad6", cx, 5.35, cz - 3.5, 7.9, 0.23, 1.4);
-  for (let tower of [-1, 0, 1]) {
-    let x = cx + tower * 2.9,
-      y = tower ? 5 : 7;
-    p(g.pole, "#7e819d", x, y * 0.5, cz - 6, 1.16, y, 1.16);
-    p(g.cone, "#434e83", x, y + 1.3, cz - 6, 1.4, 2.7, 1.4);
-    l(g.box, "#ffc575", x, y - 0.7, cz - 4.87, 0.48, 0.88, 0.12);
-  }
-  for (let s of [-1, 1]) {
-    let x = cx + s * 4.0;
-    p(g.pole, "#646384", x, 3.4, cz, 1.7, 6.8, 1.7);
-    p(g.pole, "#9691af", x, 6.7, cz, 1.91, 0.55, 1.91);
-    for (let j = 0; j < 8; j++) {
-      let a = (j * Math.PI) / 4;
-      p(
-        g.box,
-        "#8e8fab",
-        x + Math.sin(a) * 1.6,
-        7.22,
-        cz + Math.cos(a) * 1.6,
-        0.66,
-        0.82,
-        0.66,
-        0,
-        a,
-      );
-      p(
-        g.box,
-        "#dbd9ec",
-        x + Math.sin(a) * 1.6,
-        7.65,
-        cz + Math.cos(a) * 1.6,
-        0.73,
-        0.14,
-        0.73,
-        0,
-        a,
-      );
-    }
-    p(g.pole, "#686a9a", x, 8.25, cz, 1.04, 2.1, 1.04);
-    p(g.cone, "#363a76", x, 10.63, cz, 1.58, 3.4, 1.58);
-    p(g.cone, "#bcbde7", x, 11.09, cz, 1.09, 2.52, 1.09);
-    l(g.box, "#ffbd54", x, 8.38, cz + 1, 0.44, 0.81, 0.1);
-    p(g.pole, metal, x, 12.56, cz, 0.055, 0.95, 0.055);
-    p(
-      relief([
-        [0, 0],
-        [0.85, -0.18],
-        [0, -0.38],
-      ]),
-      "#e6af58",
-      x,
-      12.95,
-      cz,
-      1,
-    );
-  }
-  for (let j = 0; j < 13; j++) {
-    let a = ((j + 0.5) * Math.PI) / 13;
-    p(
-      g.box,
-      ["#7e7792", "#8a829e"][j % 2],
-      cx + Math.cos(a) * 2.7,
-      2.55 + Math.sin(a) * 2.7,
-      cz,
-      0.85,
-      0.97,
-      1.45,
-      0,
-      0,
-      a - Math.PI * 0.5,
-    );
-  }
-  for (let s of [-1, 1])
-    p(g.box, "#71728c", cx + s * 2.75, 1.4, cz, 1.1, 2.8, 1.5);
-  for (let k = 0; k < 5; k++)
-    p(
-      g.box,
-      "#c8c4de",
-      cx,
-      0.1 + k * 0.12,
-      cz + 5.1 - k * 0.83,
-      5,
-      0.2 + k * 0.24,
-      0.87,
-    );
+  castleGate(p, l, 10, -27);
   function lantern(x, z, height, size) {
     let y = height,
       frame = metal;

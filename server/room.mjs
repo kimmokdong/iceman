@@ -5,12 +5,15 @@ import { deflateSync } from "node:zlib";
 import { paintCore } from "../paintcore.js";
 import * as map1 from "../stage1map.js";
 import * as map2 from "../stage2map.js";
+import * as map3 from "../stage3map.js";
 import * as P from "../protocol.js";
 import { chapterFlow } from "../flow.js";
 import { CUTS } from "../cutscenes.js";
 import { mobSim, MOB } from "../mobsim.js";
+import { advanceBoss, beginBoss, BOSS_RULE, freezeInRain, friendDistance, ORB, orbDistance, orbCombo, purifyHit, rainEvent, thaw } from "../bossfight.js";
 
-const MAPS = { 1: map1, 2: map2 }; // 장 번호 → 지도 모양(걸을 곳, 출발점, 방울 자리, 웅덩이·맨홀)
+const MAPS = { 1: map1, 2: map2, 3: map3 }; // 장 번호 → 지도 모양(걸을 곳, 출발점, 방울 자리, 웅덩이·맨홀)
+const PALACE_WAVE_MS = CUTS.ch3end.events.find((e) => e.name === "bloomWave").at * 1000;
 
 const L = P.LIMITS,
   MAX_DROPS = 45,
@@ -37,7 +40,7 @@ export class Room {
     this.teacherToken = randomBytes(16).toString("hex");
     this.teacher = null;
     this.locked = false;
-    this.phase = "wait"; // wait 대기 → play 장 → cut 장 전환 컷신 → (다음 장이 있으면 play, 없으면 next 다음 장 삽화)
+    this.phase = "wait"; // wait 대기 → play 장 → cut 컷신 → play 다음 장 · boss 보스전 · next 다음 장 삽화
     this.cut = null; // 지금 컷신 {id, at(서버 ms)}
     this.paused = false;
     this.seats = names.map((name, id) => ({ id, name, token: null, look: null, ws: null, x: 0, z: 0, yaw: Math.PI, pitch: 0, act: 0, ammo: L.start, lastNo: 0, credit: BURST, creditAt: 0, starve: 0 }));
@@ -61,7 +64,10 @@ export class Room {
     this.core = paintCore({ min: bake.min, cells: bake.cells, occ: bake.occ, things: bake.things, backdrop: bake.backdrop, zones: bake.zones });
     this.obstacles = bake.obstacles ?? [];
     let tree = map.TREE ? this.core.things.findIndex((t) => Math.hypot(t.x - map.TREE[0], t.z - map.TREE[1]) < 0.5) : -1;
-    this.flow = chapterFlow({ core: this.core, finale: tree >= 0 ? tree : null });
+    this.flow = chapterFlow({ core: this.core, finale: tree >= 0 ? tree : null, finishOnPaint: !map.SEALS });
+    this.seals = map.SEALS?.map(() => false);
+    this.boss = null;
+    this.springReady = map.SPRINGS?.map(() => 0);
     this.batch = []; // 다음 묶음에 보낼 칠하기 사건(빼앗기는 번호 MOB.id)
     this.recent = []; // 최근 2초 발(스냅숏에 넣어 번지는 중인 것까지 맞춘다)
     this.hits = []; // 최근 1초 맞은 자리(함께 쏘기 판정)
@@ -74,6 +80,15 @@ export class Room {
   }
   // 장 전환 컷신이 끝났다: 다음 장이 구워져 있으면 모두 그 장 출발점으로(물감은 이어지되 최소 15, PRD 7-4), 없으면 next.
   afterCut() {
+    if (this.cut.id === "bossIntro") {
+      this.cut = null;
+      this.boss = beginBoss(this.online().length);
+      this.orbHits = new Map();
+      this.orbComboAt = -Infinity;
+      this.setPhase("boss");
+      this.sendBoss();
+      return;
+    }
     let n = this.n + 1;
     if (!this.bakes[n] || !MAPS[n]) return this.setPhase("next");
     this.setChapter(n);
@@ -145,6 +160,7 @@ export class Room {
       chapter: this.n,
       paused: this.paused,
       cut: this.cut, // 선생님 화면이 내레이션 자막을 같은 시각으로 띄운다
+      boss: this.boss,
       progress: core.progress(),
       zoneNames: core.zones.every((z) => typeof z === "string") ? core.zones : null,
       zones: core.zones.map((_, z) => {
@@ -165,8 +181,14 @@ export class Room {
       // 남은 곳 채우기·다음 장으로(PRD 8-4): 남은 물체를 번지며 채우면 100%라 바로 장 전환으로 간다(1·2장). 일시정지 중이어도.
       this.judged(this.flow.fillRest());
       this.judged(this.flow.update(0));
+      if (this.seals) this.updateSeals();
+    }
+    else if (m.t === "help" && this.phase === "boss" && !this.boss.help) {
+      this.boss.help = true;
+      this.sendBoss();
     }
     else if (m.t === "skip" && this.phase === "cut") {
+      this.paintPalace();
       this.cut.skipped = true; // 늦게 들어온·다시 붙은 학생은 끝 상태로
       this.broadcast({ t: "cutsceneSkip" });
       this.afterCut();
@@ -230,6 +252,10 @@ export class Room {
       puddles: this.puddles.map((p) => p.hp),
       mobs: this.mobList(),
       holes: this.mobs?.open ?? [],
+      seals: this.seals,
+      boss: this.boss,
+      springs: this.springReady,
+      frozen: this.online().filter((s) => s.frozenUntil).map((s) => this.freezeState(s)),
       flow: this.flow.step(),
       cut: this.cut,
       time: Date.now(),
@@ -252,25 +278,36 @@ export class Room {
 
   // ── 학생 메시지 ──
   move(seat, p) {
-    if (!p || this.phase === "cut") return; // 장 전환 컷신 중에는 학생 화면이 아직 지난 장 자리를 보낸다
+    if (!p || this.phase === "cut" || this.phase === "next") return; // 장 전환 컷신 중에는 학생 화면이 아직 지난 장 자리를 보낸다
     let now = Date.now(),
       dt = Math.min(1, (now - seat.moveAt) / 1000);
     seat.moveAt = now;
+    if (seat.frozenUntil) {
+      if (Math.hypot(p.x - seat.x, p.z - seat.z) > .03) this.send(seat.ws, { t: "fix", x: seat.x, z: seat.z });
+      return;
+    }
     let d = Math.hypot(p.x - seat.x, p.z - seat.z);
     // 너무 빠르거나 지도 밖이면 서버 자리로 되돌린다(학생 화면을 당긴다).
     if (d > SPEED * dt + 0.6 || !this.map.inside(p.x, p.z)) return this.send(seat.ws, { t: "fix", x: seat.x, z: seat.z });
     Object.assign(seat, { x: p.x, z: p.z, yaw: p.yaw, pitch: p.pitch, act: p.act });
   }
   // mob: 1장은 웅덩이 번호, 2장은 몬스터 칸 번호(그때 cell은 -1). 물감은 똑같이 하나 쓴다.
-  shot(seat, no, cell, mob) {
+  shot(seat, no, cell, mob, orb, rescue) {
     let core = this.core,
       now = Date.now(),
-      why = null;
-    if (this.phase !== "play" || this.paused) why = "phase";
+      why = null,
+      friend;
+    if ((this.phase !== "play" && this.phase !== "boss") || this.paused) why = "phase";
+    else if (seat.frozenUntil) why = "frozen";
     else if (!Number.isInteger(no) || no <= seat.lastNo) why = "order";
     else if (credit(seat, now) < 1) why = "fast"; // 평균 초당 5발
-    else if (seat.ammo <= 0) why = "ammo";
-    else if (mob !== undefined) {
+    else if (seat.ammo <= 0 && !(this.phase === "boss" && this.boss.stage === 3)) why = "ammo";
+    else if (rescue !== undefined) {
+      if (this.phase === "boss" && this.boss.stage === 3) friend = this.rescueTarget(seat, rescue);
+      if (!friend) why = "rescue";
+    } else if (orb !== undefined) {
+      if (this.phase !== "boss" || !this.orbInSight(seat, orb)) why = "orb";
+    } else if (mob !== undefined) {
       let p = Number.isInteger(mob) && (this.mobs ? this.mobs.slots[mob] : this.puddles[mob]);
       if (!p || p.hp <= 0) why = "mob";
       else if (Math.hypot(p.x - seat.x, p.z - seat.z) > REACH) why = "far";
@@ -283,7 +320,11 @@ export class Room {
     if (why) return this.send(seat.ws, { t: "reject", no, why, ammo: seat.ammo, lastNo: seat.lastNo });
     seat.lastNo = no;
     seat.credit--;
-    seat.ammo--;
+    if (!(this.phase === "boss" && this.boss.stage === 3)) seat.ammo--;
+    if (friend) return this.releaseIce(friend, now, "rescue");
+    if (orb !== undefined && this.boss.action === "cover")
+      return this.send(seat.ws, { t: "reject", no, why: "cover", ammo: seat.ammo, lastNo: seat.lastNo });
+    if (orb !== undefined) return this.hitOrb(seat, now);
     if (mob !== undefined) return this.mobs ? this.hitMob(mob, seat) : this.poke(mob, seat);
     let seed = P.shotSeed(this.seed, seat.id, no),
       f = core.hit(cell, seed);
@@ -291,6 +332,85 @@ export class Room {
     this.batch.push(e);
     this.recent.push(e);
     this.together(seat, cell, seed, now);
+  }
+  validRay(seat, ray) {
+    if (!Array.isArray(ray) || ray.length !== 6 || !ray.every(Number.isFinite)) return false;
+    const [x, y, z, dx, dy, dz] = ray;
+    return Math.hypot(x - seat.x, z - seat.z) <= 8 && y >= .5 && y <= 5 && Math.abs(Math.hypot(dx, dy, dz) - 1) <= .001;
+  }
+  orbInSight(seat, ray) {
+    return this.validRay(seat, ray) && Math.hypot(ORB[0] - seat.x, ORB[2] - seat.z) <= REACH &&
+      this.clearRay(seat, ray, orbDistance(ray.slice(0, 3), ray.slice(3), this.boss));
+  }
+  rayStart(seat, [x, y, z, dx, dy, dz]) {
+    return Math.max(.5, (seat.x - x) * dx - y * dy + (seat.z - z) * dz);
+  }
+  clearRay(seat, ray, end) {
+    if (!Number.isFinite(end)) return false;
+    const [x, y, z, dx, dy, dz] = ray, start = this.rayStart(seat, ray);
+    for (let t = start; t < end; t += .2) {
+      const h = y + dy * t;
+      if (h < 0 || (h >= .5 && this.core.occ[this.core.cell(x + dx * t, h, z + dz * t)])) return false;
+    }
+    return true;
+  }
+  rescueTarget(seat, ray) {
+    if (!this.validRay(seat, ray)) return null;
+    const from = ray.slice(0, 3), dir = ray.slice(3), start = this.rayStart(seat, ray);
+    let best = null, end = Infinity;
+    for (const s of this.online()) {
+      if (s === seat || !s.frozenUntil) continue;
+      const t = friendDistance(from, dir, { x: s.x, y: .9, z: s.z }, start);
+      if (t < end && this.clearRay(seat, ray, t)) (best = s), (end = t);
+    }
+    return best;
+  }
+  freezeState(s, reason) {
+    return { t: "frozen", id: s.id, on: !!s.frozenUntil, x: s.x, z: s.z, reason };
+  }
+  releaseIce(s, now, reason) {
+    thaw(s, now);
+    this.broadcast(this.freezeState(s, reason));
+  }
+  updateBoss(dt, people, now) {
+    const event = advanceBoss(this.boss, dt * 1000, this.seed, people);
+    if (!event) return;
+    if (event.action === "mobs") {
+      this.mobs.spit(people.length, BOSS_RULE.spitCount);
+      this.broadcast({ t: "mobs", l: this.mobList() });
+    }
+    if (event.rain) {
+      const { cell, seed } = rainEvent(event.rain);
+      this.recordDrain({ cell, seed, ...this.core.drainRain(event.rain, BOSS_RULE.rainRadius) }, now);
+      this.flush();
+      for (const s of people) if (freezeInRain(s, event.rain, now)) {
+        s.act = 0;
+        this.broadcast(this.freezeState(s));
+      }
+    }
+    this.sendBoss();
+  }
+  sendBoss() {
+    this.broadcast({ t: "boss", ...this.boss });
+    this.bossDirty = false;
+    this.teacherDirty = true;
+  }
+  hitOrb(seat, now) {
+    const stage = this.boss.stage;
+    purifyHit(this.boss);
+    if (orbCombo(this.orbHits, seat.id, now) && now >= this.orbComboAt + P.COMBO.rest * 1000 && this.boss.points < this.boss.goal) {
+      purifyHit(this.boss, true);
+      this.broadcast({ t: "combo", orb: true, ids: [...this.orbHits.keys()] });
+      this.orbHits.clear();
+      this.orbComboAt = now;
+    }
+    this.bossDirty = true;
+    if (this.boss.stage !== stage) {
+      this.flush();
+      this.sendBoss();
+      for (const s of this.online()) this.send(s.ws, { t: "ammo", n: s.ammo, lastNo: s.lastNo });
+    } else if (this.boss.points === this.boss.goal) this.sendBoss();
+    if (this.boss.points === this.boss.goal) this.startCut("ch3end");
   }
   // 함께 쏘기: 이 발 둘레 3m 안에서 1초 안에 맞힌 학생이 3명 이상이면 터진다. 쓴 발은 지워 같은 발로 두 번 터지지 않는다.
   // 누가 몇 번 했는지는 남기지 않는다(PRD 7-6).
@@ -341,14 +461,15 @@ export class Room {
     this.broadcast({ t: "mob", i, hp: r.hp, x: Math.round(r.x * 100) / 100, z: Math.round(r.z * 100) / 100, by: seat.id });
   }
   updateMobs(dt) {
-    let r = this.mobs.update(dt, this.online().length),
+    let r = this.mobs.update(dt, this.online().length, this.phase === "play"),
       now = Date.now();
-    for (let d of r.drains) {
-      this.batch.push({ id: MOB.id, cell: d.cell, seed: d.seed, t: now });
-      // 끝 상태로 마친 번짐은 스냅숏 값에 이미 들었다: 최근 발 목록에서 빼야 늦게 들어온 학생이 빼앗긴 자리를 다시 칠하지 않는다
-      if (d.near) this.recent = this.recent.filter((e) => !e.f || !e.f.cells.some((c) => d.near.has(c)));
-    }
+    for (let d of r.drains) this.recordDrain(d, now);
     if (r.holes) this.broadcast({ t: "holes", open: this.mobs.open });
+  }
+  recordDrain({ cell, seed, near }, now) {
+    this.batch.push({ id: MOB.id, cell, seed, t: now });
+    // 끝 상태로 마친 발은 스냅숏 값에 들어 있다. 최근 발로 다시 보내면 빼앗긴 색이 되살아난다.
+    if (near) this.recent = this.recent.filter((e) => !e.f || !e.f.cells.some((c) => near.has(c)));
   }
   updatePuddles(dt) {
     this.puddles.forEach((p, i) => {
@@ -356,6 +477,11 @@ export class Room {
       p.hp = PUDDLE_HP;
       this.broadcast({ t: "puddle", i, hp: p.hp });
     });
+  }
+
+  updateSeals() {
+    for (let i of this.map.wakeSeals(this.core.things, this.seals)) this.broadcast({ t: "seal", i });
+    if (this.seals.every(Boolean)) this.startCut("bossIntro");
   }
 
   // ── 물감 방울(PRD 7-4): 인원 × 1.5개, 주운 자리는 6초 뒤 다른 곳에 ──
@@ -379,7 +505,8 @@ export class Room {
       }
       if (!d.on && (d.wait -= dt) <= 0) this.place(d);
     });
-    if (this.phase !== "play") return;
+    if (this.phase !== "play" && this.phase !== "boss") return;
+    let now = Date.now();
     for (let s of this.online()) {
       for (let d of this.drops)
         if (d.on && s.ammo < L.carry && Math.hypot(d.x - s.x, d.z - s.z) < 1.4) {
@@ -390,8 +517,19 @@ export class Room {
           this.dropsDirty = true;
           this.send(s.ws, { t: "ammo", n: s.ammo, gained: s.ammo - before, lastNo: s.lastNo, at: [d.x, d.z] });
         }
+      if (this.springReady && !this.paused && s.ammo < L.carry) {
+        let i = this.map.springAt(s.x, s.z, this.springReady, now);
+        if (i >= 0) {
+          let gained = L.carry - s.ammo;
+          s.ammo = L.carry;
+          this.springReady[i] = now + this.map.SPRING_REST;
+          this.broadcast({ t: "spring", i, at: this.springReady[i] });
+          this.send(s.ws, { t: "ammo", n: s.ammo, gained, lastNo: s.lastNo, at: this.map.SPRINGS[i] });
+        }
+      }
       // 교착 방지: 3 아래로 10초 넘으면 요정이 6을 나눠 준다
-      s.starve = s.ammo < 3 && !this.paused ? s.starve + dt : 0;
+      const magic = this.phase === "boss" && this.boss.stage === 3;
+      s.starve = s.ammo < 3 && !this.paused && !magic ? s.starve + dt : 0;
       if (s.starve > STARVE) {
         s.starve = 0;
         s.ammo += 6;
@@ -408,7 +546,14 @@ export class Room {
     let events = core.judge();
     if (this.phase === "play" && !this.paused) events.push(...this.flow.update(dt));
     this.judged(events);
-    if (this.mobs && this.phase === "play" && !this.paused && this.online().length) this.updateMobs(dt); // 아무도 없으면 몬스터도 쉰다
+    if (this.seals && this.phase === "play" && !this.paused) this.updateSeals();
+    const people = this.online(), now = Date.now();
+    if (this.phase === "boss") {
+      for (const s of this.seats) if (s.frozenUntil && now >= s.frozenUntil) this.releaseIce(s, now, "timeout");
+      if (!this.paused && people.length) this.updateBoss(dt, people, now);
+    }
+    if (this.mobs && (this.phase === "play" || this.boss?.stage === 3 && this.phase === "boss") &&
+        !this.paused && people.length) this.updateMobs(dt);
     this.updateDrops(dt);
     this.updatePuddles(dt);
     this.updateCut();
@@ -420,6 +565,7 @@ export class Room {
       let on = this.online();
       if (on.length) this.broadcast(P.encodePlayers(on));
       this.flush();
+      if (this.bossDirty) this.sendBoss();
       let cut = Date.now() - 2000;
       while (this.recent.length && this.recent[0].t < cut) this.recent.shift();
     }
@@ -462,15 +608,24 @@ export class Room {
     this.teacherDirty = true;
   }
   startCut(id) {
-    if (this.phase !== "play") return;
+    if (this.phase !== "play" && this.phase !== "boss") return;
     this.cut = { id, at: Date.now() + 500 };
     this.mobs?.clear(); // 몬스터는 마무리 번짐에 씻겨 사라진다
+    if (this.phase === "boss") for (const s of this.seats) if (s.frozenUntil) this.releaseIce(s, Date.now(), "cut");
     this.setPhase("cut");
     this.broadcast({ t: "cutscene", ...this.cut });
     if (this.teacher) this.sendTeacher(true);
   }
   updateCut() {
-    if (this.phase === "cut" && Date.now() > this.cut.at + CUTS[this.cut.id].dur * 1000) this.afterCut();
+    if (this.phase !== "cut") return;
+    const elapsed = Date.now() - this.cut.at;
+    if (elapsed >= PALACE_WAVE_MS) this.paintPalace();
+    if (elapsed > CUTS[this.cut.id].dur * 1000) this.afterCut();
+  }
+  paintPalace() {
+    if (this.cut.id !== "ch3end" || this.cut.painted) return;
+    this.cut.painted = true;
+    this.judged(this.flow.fillRest());
   }
 
   // 선생님 연결은 닫지 않는다(만들기 화면으로 돌아가 같은 연결로 새 방을 연다)

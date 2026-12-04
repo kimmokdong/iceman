@@ -6,7 +6,7 @@ export const GUIDE = 0.8,
   PILLARS = 0.95,
   AUTO_WAIT = 30; // 초
 
-export function chapterFlow({ core, finale = null }) {
+export function chapterFlow({ core, finale = null, finishOnPaint = true }) {
   const things = core.things;
   if (finale != null) core.hold.add(finale);
   let step = 0, // 0 → 80 → 90 → 95 → 100
@@ -43,7 +43,7 @@ export function chapterFlow({ core, finale = null }) {
         wait = n > 0 && n <= Math.max(1, Math.ceil(things.length * 0.01)) && !core.hold.size ? wait + dt : 0;
         if (wait >= AUTO_WAIT) out.push({ t: "auto" }, ...fillRest());
       }
-      if (!left()) out.push({ t: "clear" }), (step = 100);
+      if (finishOnPaint && !left()) out.push({ t: "clear" }), (step = 100);
       return out;
     },
     fillRest,

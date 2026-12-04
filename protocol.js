@@ -118,7 +118,7 @@ export function decodePaint(buf) {
 
 // ── 스냅숏 ── 펼친 내용: JSON 길이(u32) + JSON(완성 물체, 채움 횟수, 배경 겹, 최근 발) + 표면 칸 값
 export function packSnapshot(snap, recent) {
-  const json = new TextEncoder().encode(JSON.stringify({ done: snap.done, drained: snap.drained, fills: snap.fills, backdrop: snap.backdrop, recent })),
+  const json = new TextEncoder().encode(JSON.stringify({ done: snap.done, drained: snap.drained, fills: snap.fills, filling: snap.filling, fading: snap.fading, backdrop: snap.backdrop, recent })),
     out = new Uint8Array(4 + json.length + snap.values.length);
   new DataView(out.buffer).setUint32(0, json.length, true);
   out.set(json, 4);

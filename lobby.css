@@ -28,9 +28,12 @@ button.big.on { background: #8d7ea0; color: #fff; }
 .play { display: none; font-size: 24px; text-align: center; gap: 8px; }
 .play .progress { font-size: 56px; font-weight: 800; }
 .play .lost { color: #8a4a55; font-size: 18px; }
-#room[data-phase="play"] .wait { display: none; }
-#room[data-phase="play"] .play { display: grid; }
-#room[data-phase="play"] [name=start], #room:not([data-phase="play"]) :is([name=pause], [name=fill], [name=next]) { display: none; }
+#room:is([data-phase="play"], [data-phase="boss"]) .wait { display: none; }
+#room:is([data-phase="play"], [data-phase="boss"]) .play { display: grid; }
+#room:is([data-phase="play"], [data-phase="boss"]) [name=start],
+#room:not(:is([data-phase="play"], [data-phase="boss"])) [name=pause],
+#room:not([data-phase="play"]) :is([name=fill], [name=next]) { display: none; }
+.bossProgress { font-size: 26px; font-weight: 700; }
 #room:is([data-phase="cut"], [data-phase="next"]) :is(.wait, [name=start]) { display: none; }
 #room:not([data-phase="cut"]) [name=skip] { display: none; }
 .cut { display: none; text-align: center; gap: 12px; }

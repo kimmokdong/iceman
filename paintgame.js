@@ -11,7 +11,10 @@ import { mobSim, MOB } from "./mobsim.js";
 import { puddleDrops, COMBO, BONUS } from "./protocol.js";
 import { cheerFx } from "./cheer.js";
 import { chapterFlow } from "./flow.js";
+import { SEALS, SPRINGS, SPRING_REST, springAt, wakeSeals } from "./stage3map.js";
 import { guideFx } from "./guide.js";
+import { advanceBoss, beginBoss, BOSS_RULE, freezeInRain, friendDistance, ORB, orbDistance, purifyHit, rainSpots, startBossAction, thaw } from "./bossfight.js";
+import { iceFigure } from "./bossart.js";
 
 // 색 되찾기 M1(혼자 하는 로컬 버전): 붓을 들고 조준점으로 물감 방울을 쏘면 맞은 자리부터 원래 색이 번져 돌아온다.
 // 물감 방울은 소모품이라 쏠 때마다 줄고, 마을에 흩어진 방울을 주워 채운다.
@@ -286,6 +289,15 @@ export function paintGame({ scene, camera, controls, renderer, world, player, sk
     shotGeo = new T.SphereGeometry(0.11, 10, 8),
     sparks = [],
     landed = new Map(); // 방에서 번진 내 발 씨앗 → { cell, n: 그때까지 받은 빼앗기 수, t }
+  const shotColors = [], vertices = shotGeo.attributes.position;
+  for (let i = 0; i < vertices.count; i++) {
+    col.setHSL((vertices.getY(i) + .11) / .22 * .86, .86, .64);
+    shotColors.push(col.r, col.g, col.b);
+  }
+  shotGeo.setAttribute("color", new T.Float32BufferAttribute(shotColors, 3));
+  function shotMaterial(rainbow) {
+    return new T.MeshBasicMaterial({ vertexColors: rainbow, color: rainbow ? "#ffffff" : col.setHSL(Math.random(), .85, .65).clone() });
+  }
   let drainNo = 0; // 받은 빼앗기 수 + 스냅숏 복원 수(내 화면 그림이 서버 차례로 덮였다)
   const mobNos = new Set(); // 몬스터에 닿은 내 발 번호
   function burst(p, size) {
@@ -339,9 +351,53 @@ export function paintGame({ scene, camera, controls, renderer, world, player, sk
 
   // 장 진행 흐름: 혼자 할 때는 여기서 단계를 정하고, 방에서는 서버 사건(flowEvent)을 따른다. 마무리 큰 나무는 그때까지 못 칠한다.
   const finale = stage?.finale ? things.findIndex((t) => Math.hypot(t.x - stage.finale[0], t.z - stage.finale[1]) < 0.5) : -1,
-    flow = chapterFlow({ core, finale: finale >= 0 ? finale : null }),
+    flow = chapterFlow({ core, finale: finale >= 0 ? finale : null, finishOnPaint: !world.palace }),
     guide = guideFx({ scene, camera, hud, things, zones: stage?.zones ?? [], finale: flow.finale });
-  let onClear = null;
+  const seals = world.palace && SEALS.map(() => false),
+    springReady = world.palace && !net && SPRINGS.map(() => 0);
+  let onClear = null, onBossReady = null, onPurified = null, boss = null, introStarted = false;
+  const solo = {}, friends = new Map(), showIce = world.palace && iceFigure(player);
+  let frozen = false, toldIce = false, rainClock = 0;
+  const rainbow = () => boss?.stage === 3 && boss.points < boss.goal;
+  function setFrozen(on) {
+    if (frozen === on) return;
+    frozen = on;
+    showIce?.(on);
+    hud.root.classList.toggle("frozen", on);
+    if (!on) return;
+    firing = once = false;
+    kick = 0;
+    if (!toldIce) {
+      toldIce = true;
+      hud.quiet();
+      hud.say("친구가 물감을 쏴 주면 풀려요!", { kind: "goal", face: "surprise", now: true });
+    }
+  }
+  function setBoss(state) {
+    if (!state || !world.palace) return;
+    const magic = boss?.stage !== 3 && state.stage === 3 && state.points < state.goal;
+    boss = state;
+    rainClock = boss.actionClock ?? 0;
+    world.palace.bossState(boss);
+    hud.boss(boss);
+    if (magic) {
+      hud.quiet();
+      hud.say("무지개 마법이에요! 이제 물감이 줄지 않아요.", { kind: "goal", face: "cheer", secs: 4 });
+    }
+  }
+  function wakeBoss() {
+    if (introStarted || !seals.every(Boolean)) return;
+    introStarted = true;
+    sim.clear();
+    monsters.setList([]);
+    onBossReady?.();
+  }
+  function setSeal(i, lit, animate = false) {
+    if (!seals || seals[i] === lit) return;
+    seals[i] = lit;
+    world.palace.seal(i, lit, animate);
+    if (animate) hud.say(`${stage.zones[i]} 봉인석이 빛나요!`, { kind: "goal", face: "cheer" });
+  }
   function flowEvent(e) {
     if (e.t === "finale") flow.set(Math.max(flow.step(), 90));
     guide.event(e);
@@ -412,14 +468,19 @@ export function paintGame({ scene, camera, controls, renderer, world, player, sk
     from = new T.Vector3();
   // dir이 없으면 조준점(화면 가운데)으로, 있으면 그 방향으로 쏜다(터치 C 방식: 누른 곳).
   function shoot(dir) {
-    if (blocked) return; // 대기·선생님 일시정지 중
-    if (ammo <= 0) return hud.shake(), flash("반짝이는 물감 방울을 주워요!", { kind: "ammo", face: "worry" });
+    if (blocked || frozen) return;
+    const magic = !!rainbow();
+    if (!magic && ammo <= 0) return hud.shake(), flash("반짝이는 물감 방울을 주워요!", { kind: "ammo", face: "worry" });
     if (dir) forward.copy(dir).normalize();
     else camera.getWorldDirection(forward);
     let start = Math.max(0.5, desired.copy(player.position).sub(camera.position).dot(forward)),
       hit = trace(camera.position, forward, start),
       mob = mobs?.ray(camera.position, forward, start, hit ? camera.position.distanceTo(hit.point) : RANGE);
     if (mob) hit = { point: mob.point, cell: -1, mob: mob.i };
+    const orb = aimOrb(forward, hit, start);
+    if (orb !== null) hit = { point: camera.position.clone().addScaledVector(forward, orb), cell: -1, orb: true };
+    const rescue = aimFriend(forward, hit, start);
+    if (rescue !== null) hit = { point: camera.position.clone().addScaledVector(forward, rescue), cell: -1, rescue: true };
     if (!hit) return flash("너무 멀어요. 조금 더 다가가 봐요!", { face: "surprise" });
     if (net && !core.occ[hit.cell]) hit.cell = -1;
     if (hit.cell >= 0 && flow.held(hit.cell)) {
@@ -427,7 +488,7 @@ export function paintGame({ scene, camera, controls, renderer, world, player, sk
       if (!toldTree) toldTree = flash("큰 나무는 마지막에 다 같이 깨워요!", { face: "joy", secs: 3 });
     } // 서버는 표면 칸만 받는다: 그 밖은 방울만 날리고 칠하지 않는다
     // 서버로 보내지 않는 발(방에서 표면 밖·잠든 큰 나무)은 물감을 쓰지 않는다: 서버 물감과 어긋나 쏘기가 막히지 않게
-    if (!(net && hit.cell < 0 && hit.mob === undefined)) ammo--;
+    if (!magic && (!net || hit.cell >= 0 || hit.mob !== undefined || hit.orb || hit.rescue)) ammo--;
     count.fired++;
     if (hit.point.y > 2.4) count.high++; // 조작 익히기 4단계: 위로 조준해 높은 곳을 맞힘
     hud.slosh();
@@ -435,19 +496,48 @@ export function paintGame({ scene, camera, controls, renderer, world, player, sk
     player.rotation.y = Math.atan2(forward.x, forward.z);
     player.updateMatrixWorld(true);
     tip.getWorldPosition(from);
-    let m = new T.Mesh(shotGeo, new T.MeshBasicMaterial({ color: col.setHSL(Math.random(), 0.85, 0.65).clone() }));
+    let m = new T.Mesh(shotGeo, shotMaterial(magic));
     m.position.copy(from);
     scene.add(m);
     // 방에서는 쏘는 순간 서버로 보낸다(서버가 먼저 번짐을 시작해 남에게 일찍 보인다). 내 화면은 방울이 닿을 때 바로 그린다(설계 9-5).
     let seed, no;
-    if (net && hit.mob !== undefined) net.shot((no = ++shotNo), -1, hit.mob);
+    if (net && hit.orb) net.shot((no = ++shotNo), -1, undefined, [...camera.position, ...forward]);
+    else if (net && hit.rescue) net.shot((no = ++shotNo), -1, undefined, undefined, [...camera.position, ...forward]);
+    else if (net && hit.mob !== undefined) net.shot((no = ++shotNo), -1, hit.mob);
     else if (net && hit.cell >= 0) {
       seed = net.seed((no = ++shotNo));
       net.shot(no, hit.cell);
     }
-    shots.push({ m, no, from: from.clone(), to: hit.point, cell: hit.cell, mob: hit.mob ?? -1, seed, t: 0, dur: Math.max(0.12, from.distanceTo(hit.point) / 38) });
+    shots.push({ m, no, from: from.clone(), to: hit.point, cell: hit.cell, mob: hit.mob ?? -1, orb: hit.orb || hit.rescue, seed, t: 0, dur: Math.max(0.12, from.distanceTo(hit.point) / 38) });
+    if (!net && hit.orb && boss.action !== "cover") {
+      const next = { ...boss };
+      purifyHit(next);
+      setBoss(next);
+      if (next.points === next.goal) {
+        sim.clear();
+        monsters.setList([]);
+        onPurified?.();
+      }
+    }
   }
   let blocked = false;
+
+  function aimOrb(dir, hit, start) {
+    if (!boss || boss.points >= boss.goal) return null;
+    const reach = hit ? camera.position.distanceTo(hit.point) : RANGE;
+    const t = orbDistance(camera.position.toArray(), dir.toArray(), boss, reach);
+    return !Number.isFinite(t) || (t < start && t > 0) ? null : t;
+  }
+
+  function aimFriend(dir, hit, start, reach = hit ? camera.position.distanceTo(hit.point) : RANGE) {
+    const from = camera.position.toArray(), ray = dir.toArray();
+    let nearest = reach;
+    for (const friend of friends.values()) {
+      const t = friendDistance(from, ray, { ...friend, y: .9 }, start);
+      if (t >= start && t < nearest) nearest = t;
+    }
+    return nearest < reach ? nearest : null;
+  }
 
   const turn = (dyaw, dpitch) => {
     aim.yaw += dyaw;
@@ -541,6 +631,7 @@ export function paintGame({ scene, camera, controls, renderer, world, player, sk
       s.t += dt;
       let p = Math.min(1, s.t / s.dur);
       s.m.position.lerpVectors(s.from, s.to, p).y += Math.sin(p * Math.PI) * 0.6;
+      if (s.m.material.vertexColors) s.m.rotation.z = p * 9;
       if (p >= 1) {
         scene.remove(s.m);
         s.m.material.dispose();
@@ -555,6 +646,7 @@ export function paintGame({ scene, camera, controls, renderer, world, player, sk
           if (r) monsters.set(s.mob, r.hp, [r.x, r.z]);
           else mobs.poke(s.mob);
         }
+        if (s.orb && net && !s.remote) mobNos.add(s.no), mobNos.size > 64 && mobNos.delete(mobNos.values().next().value);
         burst(s.to, 0.5);
         if (!s.remote) hud.hit();
       }
@@ -575,10 +667,35 @@ export function paintGame({ scene, camera, controls, renderer, world, player, sk
     core.step(dt, budget);
     if (!net) {
       // 방에서는 서버 판정(serverEvent)·흐름(flowEvent)만 따른다
+      if (solo.frozenUntil && clock() >= solo.frozenUntil) {
+        thaw(solo, clock());
+        setFrozen(false);
+      }
+      if (rainbow() && !blocked && !hud.settingsOpen() && hud.state() === "boss") {
+        Object.assign(solo, { x: player.position.x, z: player.position.z });
+        const event = advanceBoss(boss, dt * 1000, 1, [solo]);
+        if (event?.action === "mobs") sim.spit(1, BOSS_RULE.spitCount);
+        if (event?.rain) {
+          core.drainRain(event.rain, BOSS_RULE.rainRadius);
+          if (freezeInRain(solo, event.rain, clock())) setFrozen(true);
+        }
+        if (event) setBoss(boss);
+      }
       let ev = core.judge(6);
-      if (walk && book && !blocked) ev.push(...flow.update(dt));
+      if (walk && book && !blocked && !boss) ev.push(...flow.update(dt));
       judged(ev.filter((e) => !e.t));
       ev.filter((e) => e.t).forEach(flowEvent);
+      if (seals && walk && book && !blocked && !introStarted) {
+        // 깨어날 자리를 찾고 온라인 판정과 같은 화면 효과를 쓴다.
+        let lit = seals.slice();
+        for (let i of wakeSeals(things, lit)) setSeal(i, true, true);
+        wakeBoss();
+      }
+    }
+    if (world.palace) {
+      if (!blocked) rainClock += dt * 1000;
+      const rain = rainbow() && hud.state() === "boss" && boss.rain;
+      world.palace.rain(rain, rain ? Math.min(1, ((net ? rainClock : boss.actionClock) - boss.actionAt) / BOSS_RULE.rainMs) : 0);
     }
     guide.update(dt, walk && book && !blocked, player.position);
     let t1 = clock();
@@ -614,6 +731,17 @@ export function paintGame({ scene, camera, controls, renderer, world, player, sk
       dropMesh.setMatrixAt(i, tmp.matrix);
     });
     dropMesh.instanceMatrix.needsUpdate = true;
+    if (springReady && walk && book && !blocked && ammo < CARRY) {
+      let ms = now * 1000, i = springAt(px, pz, springReady, ms);
+      if (i >= 0) {
+        hud.ammo(CARRY, CARRY - ammo);
+        ammo = CARRY;
+        springReady[i] = ms + SPRING_REST;
+        world.palace.rest(i, SPRING_REST);
+        let [x, z] = SPRINGS[i];
+        burst(new T.Vector3(x, .6, z), .7);
+      }
+    }
 
     fx.update(dt);
     if (puddles) {
@@ -622,8 +750,8 @@ export function paintGame({ scene, camera, controls, renderer, world, player, sk
         toldPuddle = flash("잠든 잉크 웅덩이예요. 세 번 맞히면 물감이 나와요!", { face: "surprise", secs: 4 });
     }
     if (monsters) {
-      if (sim && walk && book && !blocked) {
-        let r = sim.update(dt, 1);
+      if (sim && walk && book && !blocked && (!introStarted || rainbow() && !hud.settingsOpen() && hud.state() === "boss")) {
+        let r = sim.update(dt, 1, !introStarted);
         for (let d of r.drains) monsters.sip(centre(d.cell, new T.Vector3()));
         if (r.holes) monsters.setHoles(sim.open);
         monsters.setList(sim.slots.flatMap((m, i) => (m ? [[i, m.x, m.z, m.hp]] : [])));
@@ -634,7 +762,7 @@ export function paintGame({ scene, camera, controls, renderer, world, player, sk
     }
     if (book) card.tick(dt);
     // 교착 방지(PRD 7-4): 물감이 3 아래로 10초 넘게 지나면 요정이 6을 나눠 준다.
-    starve = !net && ammo < 3 && walk && book ? starve + dt : 0; // 방에서는 서버가 준다
+    starve = !net && !rainbow() && ammo < 3 && walk && book && !blocked ? starve + dt : 0; // 방에서는 서버가 준다
     if (starve > 10) {
       starve = 0;
       ammo += 6;
@@ -652,8 +780,12 @@ export function paintGame({ scene, camera, controls, renderer, world, player, sk
   const look = new T.Vector3();
   function aimTarget() {
     camera.getWorldDirection(look);
-    let hit = trace(camera.position, look, Math.max(0.5, desired.copy(player.position).sub(camera.position).dot(look)));
-    let mob = mobs?.ray(camera.position, look, 0.5, hit ? camera.position.distanceTo(hit.point) : RANGE);
+    let start = Math.max(0.5, desired.copy(player.position).sub(camera.position).dot(look));
+    let hit = trace(camera.position, look, start);
+    let mob = mobs?.ray(camera.position, look, start, hit ? camera.position.distanceTo(hit.point) : RANGE);
+    const orb = aimOrb(look, mob ?? hit, start);
+    if (aimFriend(look, mob ?? hit, start, orb ?? undefined) !== null) return "restore";
+    if (orb !== null) return boss.action === "cover" ? "far" : "monster";
     if (mob) return "monster";
     if (!hit) return "far";
     return things.some((t) => !t.done && t.own.has(hit.cell)) ? "restore" : "done";
@@ -679,6 +811,12 @@ export function paintGame({ scene, camera, controls, renderer, world, player, sk
   // ── 방(서버) 쪽에서 부르는 것 ──
   const at = new T.Vector3();
   const remote = {
+    setSeal,
+    setBoss,
+    setFrozen,
+    friends,
+    setSeals: (list) => list?.forEach((lit, i) => setSeal(i, lit)),
+    springRest: (i, ms) => world.palace?.rest(i, ms),
     // 서버 판정 사건 {type: done|undone|backdrop, i, tier}
     serverEvent(e) {
       let ev = core.apply(e);
@@ -686,7 +824,7 @@ export function paintGame({ scene, camera, controls, renderer, world, player, sk
     },
     // 서버 물감 양. 서버가 아직 못 받은 내 발(lastNo 뒤)만큼 빼서 보인다.
     setAmmo({ n, gained = 0, lastNo = shotNo, gift = false, at: spot }) {
-      ammo = Math.max(0, n - Math.max(0, shotNo - lastNo));
+      ammo = Math.max(0, n - (rainbow() ? 0 : Math.max(0, shotNo - lastNo)));
       if (gained > 0) hud.ammo((shownAmmo = ammo), gained);
       if (spot) count.picked++;
       if (gift) hud.say("조금 나눠 줄게요!", { kind: "ammo", face: "cheer" });
@@ -711,7 +849,7 @@ export function paintGame({ scene, camera, controls, renderer, world, player, sk
       if (big) return bloom(cell, seed, age, true);
       centre(cell, at);
       if (!from || age > 0.6) return bloom(cell, seed, age);
-      let m = new T.Mesh(shotGeo, new T.MeshBasicMaterial({ color: col.setHSL(Math.random(), 0.85, 0.65).clone() }));
+      let m = new T.Mesh(shotGeo, shotMaterial(!!rainbow()));
       m.position.copy(from);
       scene.add(m);
       let dur = Math.max(0.12, from.distanceTo(at) / 38);
@@ -735,8 +873,12 @@ export function paintGame({ scene, camera, controls, renderer, world, player, sk
           s.cell = -1; // 방울은 마저 날아가 터지기만 한다
         }
       drainNo++;
-      core.drain(cell, MOB.radius, MOB.amount, seed);
-      monsters?.sip(centre(cell, new T.Vector3()));
+      const rain = rainSpots(cell, seed);
+      if (rain) core.drainRain(rain, BOSS_RULE.rainRadius);
+      else {
+        core.drain(cell, MOB.radius, MOB.amount, seed);
+        monsters?.sip(centre(cell, new T.Vector3()));
+      }
       let old = clock() - 10000; // 거절돼 돌아오지 않을 발은 잊는다
       for (let [k, l] of landed) if (l.t < old) landed.delete(k);
     },
@@ -750,7 +892,7 @@ export function paintGame({ scene, camera, controls, renderer, world, player, sk
     // 서버가 내 발을 거절했다: 아직 날아가는 중이면 칠하지 않는다. 이미 칠했으면 false(서버 그림을 다시 받아야 한다)
     rejected(no) {
       let s = shots.find((s) => s.no === no);
-      if (s) (s.cell = -1), (s.mob = -1);
+      if (s) (s.cell = -1), (s.mob = -1), (s.orb = false);
       return !!s || mobNos.delete(no);
     },
     // 스냅숏으로 덮어썼다: 착지했지만 아직 메아리가 없는 내 발(스냅숏에 없음)은 메아리가 오면 다시 번지게 하고, 진행 표시를 맞춘다
@@ -764,8 +906,9 @@ export function paintGame({ scene, camera, controls, renderer, world, player, sk
       if (core.progress() === 1) card.full();
     },
     // 함께 쏘기가 터졌다: 무지개 고리, 참여한 학생 머리 위 별·하트. 내가 끼었으면 요정이 칭찬한다.
-    combo(cell, heads, mine) {
-      fx.ring(centre(cell, new T.Vector3()));
+    combo(cell, heads, mine, orb = false) {
+      if (orb && boss) hud.boss(boss, true);
+      fx.ring(orb ? new T.Vector3(...ORB) : centre(cell, new T.Vector3()));
       heads.forEach((h) => fx.mark(h));
       if (mine) hud.say("함께 쏘기! 무지개가 터졌어요!", { kind: "praise", face: "cheer", now: true });
     },
@@ -777,6 +920,29 @@ export function paintGame({ scene, camera, controls, renderer, world, player, sk
     },
     flowStep: () => flow.step(),
     onClear: (f) => (onClear = f), // 장이 끝났다(컷신으로)
+    onBossReady: (f) => (onBossReady = f),
+    onPurified: (f) => (onPurified = f),
+    soloBoss() { if (!net && !boss) setBoss(beginBoss(1)); },
+    bossActionForLab(action) {
+      if (net || !world.palace || !["rain", "mobs", "cover"].includes(action)) return;
+      if (!introStarted) {
+        world.palace.descend(5);
+        seals.forEach((_, i) => setSeal(i, true));
+        introStarted = true;
+        sim.clear();
+      }
+      if (!boss) setBoss(beginBoss(1));
+      Object.assign(boss, { stage: 3, points: boss.goal / 2, actionClock: 0, nextActionAt: BOSS_RULE.actionMs });
+      startBossAction(boss, action, 1, [{ x: player.position.x, z: player.position.z }]);
+      if (action === "mobs") sim.spit(1, BOSS_RULE.spitCount);
+      hud.state("boss");
+      setBoss(boss);
+    },
+    wakeSealsForLab() {
+      if (net || !seals || introStarted) return;
+      seals.forEach((_, i) => setSeal(i, true, true));
+      wakeBoss();
+    },
     fillRest() {
       if (net) return;
       let ev = flow.fillRest();
@@ -811,6 +977,7 @@ export function paintGame({ scene, camera, controls, renderer, world, player, sk
     settings: () => hud.settings(),
     hud,
     paused: () => hud.settingsOpen(), // 설정 창이 열린 동안 내 눈사람만 멈춘다(UI 4-5)
+    frozen: () => frozen,
     // 시험용: 마우스 잠금 없이 지금 조준점으로 한 발 쏜다.
     shoot,
     // 시험용: 지난 호출 뒤로 쌓인 부분별 ms를 돌려주고 0으로 되돌린다.
@@ -821,7 +988,7 @@ export function paintGame({ scene, camera, controls, renderer, world, player, sk
     },
     grid,
     core,
-    state: () => ({ ammo, done: things.filter((t) => t.done).length, total: things.length, blooms: core.busy(), shots: shots.length, ...count, aimed }),
+    state: () => ({ ammo, done: things.filter((t) => t.done).length, total: things.length, blooms: core.busy(), shots: shots.length, ...count, aimed, boss: boss && { ...boss } }),
     give: (n) => (ammo = Math.min(CARRY, ammo + n)),
     drops: () => drops.filter((d) => d.on).map((d) => [d.x, d.z]), // 시험용
     puddles, // 시험용

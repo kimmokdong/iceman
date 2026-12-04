@@ -7,6 +7,7 @@ import { pose } from "./motion.js";
 import { floorY } from "./world.js";
 import * as P from "./protocol.js";
 import { MOB } from "./mobsim.js";
+import { iceFigure } from "./bossart.js";
 
 export function onlineRoom({ net, welcome, scene, camera, game, hud, setPos, player }) {
   const me = welcome.id,
@@ -24,8 +25,8 @@ export function onlineRoom({ net, welcome, scene, camera, game, hud, setPos, pla
     started = false; // api를 만든 뒤(첫 입장 컷신은 stage가 재생기를 만든 뒤 직접 튼다)
 
   function blockState() {
-    game.block(phase !== "play" || paused);
-    hud.state(phase === "play" ? "play" : phase === "cut" || phase === "next" ? "cutscene" : "wait"); // next: 장 전환 끝(다음 장 삽화)
+    game.block((phase !== "play" && phase !== "boss") || paused);
+    hud.state(phase === "play" || phase === "boss" ? phase : phase === "cut" || phase === "next" ? "cutscene" : "wait");
     hud.pause(paused);
   }
   // 학생 목록(이름·꾸미기)이 바뀌면 눈사람을 만들거나 지운다
@@ -48,7 +49,7 @@ export function onlineRoom({ net, welcome, scene, camera, game, hud, setPos, pla
       label.textContent = p.name; // 이름은 글자로만 넣는다(설계 10장)
       label.hidden = true;
       names.append(label);
-      peers.set(p.id, { mesh, label, look: p.look, x: 0, z: 0, yaw: 0, tx: 0, tz: 0, tyaw: 0, act: 0, seen: -1 });
+      peers.set(p.id, { mesh, label, ice: welcome.chapter === 3 && iceFigure(mesh), look: p.look, x: 0, z: 0, yaw: 0, tx: 0, tz: 0, tyaw: 0, act: 0, seen: -1 });
     }
     for (let id of [...peers.keys()]) if (!keep.has(id)) drop(id);
   }
@@ -59,6 +60,15 @@ export function onlineRoom({ net, welcome, scene, camera, game, hud, setPos, pla
     o.mesh.material.dispose();
     o.label.remove();
     peers.delete(id);
+    game.friends.delete(id);
+  }
+  function freeze(m) {
+    if (m.id === me) {
+      if (m.on) setPos(m.x, m.z);
+      return game.setFrozen(m.on);
+    }
+    if (m.on) game.friends.set(m.id, { x: m.x, z: m.z });
+    else game.friends.delete(m.id);
   }
 
   function welcomeAgain(w) {
@@ -70,10 +80,17 @@ export function onlineRoom({ net, welcome, scene, camera, game, hud, setPos, pla
     game.setPuddles(w.puddles);
     game.setMobs(w.mobs ?? []);
     game.setHoles(w.holes);
+    game.setSeals(w.seals);
+    w.springs?.forEach((at, i) => game.springRest(i, at - net.serverNow()));
     game.setFlow(w.flow);
     if (w.cut && started) api.onCut?.({ t: "cutscene", ...w.cut }); // 늦게 들어옴·재접속: 그 위치부터(첫 입장은 stage가 재생기를 만든 뒤 부른다)
     setPeers(w.peers);
+    game.friends.clear();
+    game.setFrozen(false);
+    w.frozen?.forEach(freeze);
     blockState();
+    game.setBoss(w.boss);
+    if (phase === "boss" && started) api.onBoss?.(false);
   }
   welcomeAgain(welcome);
   started = true;
@@ -99,6 +116,7 @@ export function onlineRoom({ net, welcome, scene, camera, game, hud, setPos, pla
   const api = {
     peers,
     onCut: null, // 컷신 시작·건너뛰기를 받을 곳(stage.js)
+    onBoss: null,
     // 장 전환 비행 동안 다른 학생 눈사람도 손을 흔든다
     wave(v) {
       waving = v;
@@ -125,7 +143,11 @@ export function onlineRoom({ net, welcome, scene, camera, game, hud, setPos, pla
         case "drops":
           return game.setDrops(m.list);
         case "combo":
-          return game.combo(m.cell, m.ids.map((id) => (id === me ? player : peers.get(id)?.mesh)), m.ids.includes(me));
+          return game.combo(m.cell, m.ids.map((id) => (id === me ? player : peers.get(id)?.mesh)), m.ids.includes(me), m.orb);
+        case "boss":
+          return game.setBoss(m);
+        case "frozen":
+          return freeze(m);
         case "cutscene":
         case "cutsceneSkip":
           return api.onCut?.(m);
@@ -142,11 +164,17 @@ export function onlineRoom({ net, welcome, scene, camera, game, hud, setPos, pla
           return game.mobHit(m, m.by === me);
         case "holes":
           return game.setHoles(m.open);
+        case "seal":
+          return game.setSeal(m.i, true, true);
+        case "spring":
+          return game.springRest(m.i, m.at - net.serverNow());
         case "fix":
           return setPos(m.x, m.z);
         case "phase":
           phase = m.phase;
-          return blockState();
+          blockState();
+          if (phase === "boss") api.onBoss?.();
+          return;
         case "pause":
           paused = m.v;
           return blockState();
@@ -193,7 +221,7 @@ export function onlineRoom({ net, welcome, scene, camera, game, hud, setPos, pla
       }
       let k = 1 - Math.exp(-dt * 12),
         count = 1; // 나 포함 지금 접속 인원(UI 4-5: 지금 인원만)
-      for (let o of peers.values()) {
+      for (let [id, o] of peers) {
         let live = o.seen >= 0 && time - o.seen < 1.5; // 1.5초 넘게 소식이 없으면 숨긴다(끊김)
         o.mesh.visible = live && !api.hide;
         o.label.hidden = true;
@@ -206,19 +234,24 @@ export function onlineRoom({ net, welcome, scene, camera, game, hud, setPos, pla
         o.x += (o.tx - o.x) * k;
         o.z += (o.tz - o.z) * k;
         o.yaw += Math.atan2(Math.sin(o.tyaw - o.yaw), Math.cos(o.tyaw - o.yaw)) * k;
+        const ice = game.friends.get(id);
+        if (ice) (o.x = ice.x), (o.z = ice.z);
+        o.ice && o.ice(!!ice);
+        o.label.classList.toggle("frozen", !!ice);
         let p = pose({ x: o.x, z: o.z, phase: o.look.color, angle: 0 }, time, o.act ? "이동" : "대기"),
           ground = floorY(Math.hypot(o.x, o.z));
-        o.mesh.position.set(o.x, p.y, o.z); // p.y에 바닥 높이가 들어 있다
-        o.mesh.rotation.set(0, o.yaw, p.tilt);
+        o.mesh.position.set(o.x, ice ? ground : p.y, o.z);
+        o.mesh.rotation.set(0, o.yaw, ice ? 0 : p.tilt);
         o.mesh.scale.set(1 / p.stretch, p.stretch, 1).multiplyScalar(0.82);
+        if (ice) o.mesh.scale.setScalar(.82);
         // 이름표: 가까운 친구만(12m), 화면 안일 때
         let d = camera.position.distanceTo(o.mesh.position);
-        if (d > 12) continue;
+        if (d > (ice ? 24 : 12)) continue;
         v.set(o.x, ground + 1.75, o.z).project(camera);
         if (v.z > 1 || Math.abs(v.x) > 1.05 || Math.abs(v.y) > 1.05) continue;
         o.label.hidden = false;
         o.label.style.transform = `translate(${((v.x + 1) / 2) * innerWidth}px, ${((1 - v.y) / 2) * innerHeight}px) translate(-50%, -100%)`;
-        o.label.style.opacity = d < 9 ? 1 : (12 - d) / 3;
+        o.label.style.opacity = ice || d < 9 ? 1 : (12 - d) / 3;
       }
       if (count !== people) hud.people((people = count));
     },

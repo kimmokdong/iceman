@@ -4,15 +4,18 @@
 //   가까운 남은 물체(무작위 셋 중 가장 가까운 것)로 간다. 끝에 몰림(물체 하나를 4명 이상이 노린 시간)을 보고한다.
 // 방마다 선생님 봇이 방을 만들고 시작한다. 방 r의 봇은 물체 번호 % rooms === r 인 것만 쏜다:
 // 끝에 서버가 판정한 완성 물체가 모두 자기 몫이면 방끼리 섞이지 않은 것이다(로드맵 M2 완료 조건).
-// --to 2: 1장을 끝내면 선생님 봇이 컷신을 넘겨 2장까지 한다(M4). 2장에서는 12m 안 잉크 몬스터를 먼저 쏘고,
-//   봇 0이 들은 칠하기·빼앗기·완성/되돌림 사건을 들은 차례대로 Node에서 다시 칠해 서버 격자와 해시를 비교한다.
+// --to 2 또는 3: 장 전환은 선생님 봇이 넘긴다. 3장은 보스 정화까지, --help면 보스전 시작 때 「도와주기」를 누른다.
+// 봇 0이 들은 칠하기·빼앗기·완성/되돌림 사건을 Node에서 다시 칠해 서버 격자와 해시를 비교한다.
 import { readFileSync } from "node:fs";
+import { inflateSync } from "node:zlib";
 import WebSocket from "ws";
 import { paintCore, parseBake } from "../paintcore.js";
 import * as map1 from "../stage1map.js";
 import * as map2 from "../stage2map.js";
+import * as map3 from "../stage3map.js";
 import * as P from "../protocol.js";
 import { MOB, mobCap } from "../mobsim.js";
+import { BOSS_RULE, inRain, ORB, rainSpots } from "../bossfight.js";
 
 const arg = (k, d) => {
   let i = process.argv.indexOf("--" + k);
@@ -20,17 +23,19 @@ const arg = (k, d) => {
 };
 const ROOMS = +arg("rooms", 1),
   PER = +arg("per", 30),
-  SECS = +arg("secs", 60),
+  SECS = +arg("secs", 0),
   ADDR = arg("url", "ws://127.0.0.1:5179/ws"),
   PASS = arg("pass", "dev"),
   HUMAN = process.argv.includes("--human"),
+  HELP = process.argv.includes("--help"),
+  LATE = process.argv.includes("--late"), // 첫 잉크 비 직후 빈 자리에 입장해 격자를 비교한다
   JOIN = arg("join", null), // 이미 연 방에 들어가기(선생님·시작은 부른 쪽이 한다): --join 방번호 --offset 첫 자리
   OFFSET = +arg("offset", 0),
   TO = +arg("to", 1), // 몇 장까지 할지
   CALM = process.argv.includes("--calm"); // 몬스터를 쏘지 않는다(빼앗기·되돌림 시험)
 
 // 장마다 구운 격자·지도. core는 물체 칸·가운데 계산용(칠하지 않는다)
-const MAPS = { 1: map1, 2: map2 };
+const MAPS = { 1: map1, 2: map2, 3: map3 };
 function chapter(n) {
   const raw = readFileSync(new URL(`../public/chapters/ch${n}.bake.bin`, import.meta.url)),
     bake = parseBake(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.length)),
@@ -52,19 +57,25 @@ const json = (ws, o) => ws.readyState === 1 && ws.send(JSON.stringify(o));
 const next = (ws, t) => new Promise((ok) => ws.on("message", function f(d, bin) { if (bin) return; let m = JSON.parse(d); if (m.t === t || m.t === "error") ws.off("message", f), ok(m); }));
 
 const report = { rooms: [] };
-let began = 0;
 async function runRoom(r) {
+  let began = 0;
   const teacher = JOIN ? null : await open();
-  if (teacher) json(teacher, { t: "create", pass: PASS, cls: `봇 반 ${r + 1}`, names: Array.from({ length: PER }, (_, i) => `봇${String(i + 1).padStart(2, "0")}`) });
+  if (teacher) json(teacher, { t: "create", pass: PASS, cls: `봇 반 ${r + 1}`, names: Array.from({ length: PER + Number(LATE) }, (_, i) => `봇${String(i + 1).padStart(2, "0")}`) });
   const room = teacher ? await next(teacher, "room") : { t: "room", code: JOIN };
   if (room.t === "error") throw new Error("방 만들기 실패: " + room.why);
   const out = { code: room.code, joined: 0, shots: 0, rejects: {}, maxPlayers: 0, foreignIds: 0, paintEvents: 0, pickups: 0, gifts: 0, combos: 0, bytesIn: 0 };
+  const outside = (id) => id >= PER + OFFSET && !(LATE && id === PER);
   report.rooms.push(out);
   let C = chapter(1),
     { core, map, things, TREE } = C,
     mine = things.filter((t) => t.index % ROOMS === r),
     ch = { n: 1 }, // 이 장 결과(out.chapters)
-    mobs = new Map(); // 봇 0이 들은 몬스터 칸 → [x, z]
+    mobs = new Map(), // 봇 0이 들은 몬스터 칸 → [x, z]
+    phase = "wait",
+    boss = null,
+    springs = [],
+    rainAt = 0, lateWs, lateStarted = false, lateSnap;
+  const frozen = new Map(), lateHeard = [];
   out.chapters = [ch];
   const done = new Set(),
     heard = [], // 봇 0이 들은 이 방의 사건 전부(들은 차례): ["p", 칠하기 사건] / ["t", 물체, 완성?] / ["b", 배경 겹]
@@ -74,12 +85,29 @@ async function runRoom(r) {
     C = chapter(n);
     ({ core, map, things, TREE } = C);
     mine = things.filter((t) => t.index % ROOMS === r);
-    out.chapters.push((ch = { n }));
+    out.chapters.push((ch = n === 3 ? { n, rain: 0, frozen: 0, rescues: 0, thaws: 0, mobMax: 0, coveredShots: 0 } : { n }));
     done.clear();
     heard.length = 0;
     mobs.clear();
     Object.assign(flow, { finale: false, clear: 0, auto: false });
     began = Date.now();
+  }
+  async function joinLate() {
+    lateWs = await open();
+    lateWs.on("message", (d, bin) => {
+      if (bin) {
+        const kind = new Uint8Array(d)[0];
+        if (kind === P.SNAP) lateSnap = P.unpackSnapshot(inflateSync(Buffer.from(d, 1)));
+        else if (kind === P.PAINT && lateSnap) for (const e of P.decodePaint(d).events) lateHeard.push(["p", e]);
+        return;
+      }
+      const m = JSON.parse(d);
+      if (m.t === "roster") json(lateWs, { t: "pick", id: PER, look: {} });
+      else if (m.t === "welcome") ch.lateStage = m.boss?.stage;
+      else if (lateSnap && m.t === "thing") lateHeard.push(["t", m.i, m.done]);
+      else if (lateSnap && m.t === "backdrop") lateHeard.push(["b", m.tier]);
+    });
+    json(lateWs, { t: "join", code: room.code });
   }
   const bots = [];
   for (let i = 0; i < PER; i++) {
@@ -92,12 +120,22 @@ async function runRoom(r) {
         if (kind === P.PLAYERS) {
           let list = P.decodePlayers(d);
           out.maxPlayers = Math.max(out.maxPlayers, list.length);
-          out.foreignIds += list.filter((p) => p.id >= PER + OFFSET).length;
+          out.foreignIds += list.filter((p) => outside(p.id)).length;
         } else if (kind === P.PAINT && i === 0) {
           let { events } = P.decodePaint(d);
           out.paintEvents += events.length;
-          for (let e of events) heard.push(["p", e]), e.id === MOB.id && (ch.drains = (ch.drains ?? 0) + 1);
-          out.foreignIds += events.filter((e) => e.id >= PER + OFFSET && e.id !== P.COMBO.id && e.id !== MOB.id).length;
+          for (let e of events) {
+            heard.push(["p", e]);
+            if (e.id !== MOB.id) continue;
+            ch.drains = (ch.drains ?? 0) + 1;
+            if (!rainSpots(e.cell, e.seed)) continue;
+            ch.rain++;
+            if (LATE && !lateStarted) {
+              lateStarted = true;
+              joinLate().catch((err) => (ch.lateError = err.message));
+            }
+          }
+          out.foreignIds += events.filter((e) => outside(e.id) && e.id !== P.COMBO.id && e.id !== MOB.id).length;
         }
         return;
       }
@@ -105,13 +143,30 @@ async function runRoom(r) {
       if (m.t === "roster") json(ws, { t: "pick", id: i + OFFSET, look: {} });
       else if (m.t === "welcome" && bot.id >= 0) {
         if (i === 0 && m.chapter > C.n) nextChapter(m.chapter); // 다음 장(봇 0이 바꾸면 그 뒤 사건은 새 장 것)
-        Object.assign(bot, { x: m.pos[0], z: m.pos[1], ammo: m.ammo, no: m.lastNo, drops: m.drops, target: null, orbitOf: null });
+        if (i === 0) (phase = m.phase), (springs = m.springs ?? []);
+        Object.assign(bot, { x: m.pos[0], z: m.pos[1], ammo: m.ammo, no: m.lastNo, drops: m.drops, target: null, orbitOf: null, cool: 0 });
       } else if (m.t === "welcome") {
         if (i === 0 && m.chapter > C.n) nextChapter(m.chapter); // --join: 이미 다음 장인 방
+        if (i === 0) (phase = m.phase), (springs = m.springs ?? []);
         Object.assign(bot, { id: m.id, x: m.pos[0], z: m.pos[1], ammo: m.ammo, no: m.lastNo, drops: m.drops }), out.joined++;
       }
       else if (m.t === "ammo") (bot.ammo = m.n - (bot.no - m.lastNo)), m.gift ? out.gifts++ : out.pickups++;
-      else if (m.t === "reject") (out.rejects[m.why] = (out.rejects[m.why] ?? 0) + 1), (bot.ammo = m.ammo);
+      else if (m.t === "reject") {
+        out.rejects[m.why] = (out.rejects[m.why] ?? 0) + 1;
+        if (m.why === "cover") ch.coveredShots++;
+        bot.ammo = m.ammo;
+      } else if (m.t === "frozen" && i === 0) {
+        if (m.on) {
+          frozen.set(m.id, m);
+          ch.frozen++;
+          const b = bots.find((b) => b.id === m.id);
+          if (b) (b.x = m.x), (b.z = m.z);
+        } else {
+          frozen.delete(m.id);
+          if (m.reason === "rescue") ch.rescues++;
+          if (m.reason === "timeout") ch.thaws++;
+        }
+      }
       else if (m.t === "drops") bot.drops = m.list;
       else if (m.t === "thing" && i === 0) {
         heard.push(["t", m.i, m.done]);
@@ -126,6 +181,32 @@ async function runRoom(r) {
       else if (i === 0 && m.t === "guide") ch["guide" + m.step] = +((Date.now() - began) / 1000).toFixed(1);
       else if (i === 0 && m.t === "auto") ch.auto = true;
       else if (i === 0 && m.t === "clear") (flow.clear = Date.now()), (ch.clearAt = +((Date.now() - began) / 1000).toFixed(1));
+      else if (i === 0 && m.t === "seal") (ch.seals ??= {})[m.i] = +((Date.now() - began) / 1000).toFixed(1);
+      else if (i === 0 && m.t === "spring") springs[m.i] = m.at, (ch.springs = (ch.springs ?? 0) + 1);
+      else if (i === 0 && m.t === "cutscene" && m.id === "bossIntro") ch.bossIntro = m.at;
+      else if (i === 0 && m.t === "cutscene" && m.id === "ch3end") {
+        ch.purifyAt = +((Date.now() - began) / 1000).toFixed(1);
+        ch.bossSecs = +(ch.purifyAt - ch.bossAt).toFixed(1);
+        if (teacher) json(teacher, { t: "skip" });
+      } else if (i === 0 && m.t === "boss") {
+        if (m.action === "rain" && boss?.actionNo !== m.actionNo) {
+          rainAt = Date.now();
+          for (const b of bots) b.rainDelay = HUMAN && Math.random() < .3 ? 2800 : 0;
+        }
+        boss = m;
+        if (m.stage === 3) ch.stage3At ??= +((Date.now() - began) / 1000).toFixed(1);
+        Object.assign(ch, { orbHits: m.hits, orbCombos: m.combos, points: m.points, goal: m.goal, helped: m.help });
+      }
+      else if (i === 0 && m.t === "phase") {
+        phase = m.phase;
+        if (phase === "boss") {
+          ch.bossAt = +((Date.now() - began) / 1000).toFixed(1);
+          ch.introSecs = +((Date.now() - ch.bossIntro) / 1000).toFixed(2);
+          for (const b of bots) b.cool = 0;
+          if (HELP && teacher) json(teacher, { t: "help" });
+        }
+        if (phase === "next") ch.nextAt = +((Date.now() - began) / 1000).toFixed(1), ch.result = "끝";
+      }
       else if (m.t === "fix") (bot.x = m.x), (bot.z = m.z);
     });
     json(ws, { t: "join", code: room.code });
@@ -138,15 +219,24 @@ async function runRoom(r) {
   // 10Hz: 목표 물체 쪽 길 위로 걸어가 25m 안이면 0.2초마다 쏜다. 물감이 없으면 가까운 방울로.
   for (;;) {
   const dt = 0.1,
-    end = Date.now() + SECS * 1000;
+    end = Date.now() + (SECS || (PER <= 8 ? 300 : C.n === 3 ? 180 : 60)) * 1000;
   let tickN = 0;
-  while (Date.now() < end && !flow.clear) {
+  while ((Date.now() < end || (!SECS && ch.bossAt && Date.now() < began + (ch.bossAt + 120) * 1000)) && !flow.clear && phase !== "next") {
+    if (C.n === 3 && phase === "cut") {
+      await sleep(dt * 1000);
+      continue;
+    }
     for (let b of bots) {
+      if (frozen.has(b.id)) continue;
+      const orb = phase === "boss" && boss?.action !== "cover" && b.id % 4 !== 3,
+        magic = phase === "boss" && boss?.stage === 3;
       // 마무리: 큰 나무가 깨어날 때까지 모두 큰 나무로 모인다
       if (flow.finale && TREE >= 0 && !done.has(TREE) && mine.includes(things[TREE])) b.target = things[TREE];
-      if (!b.target || done.has(b.target.index) || (b.target.index === TREE && !flow.finale)) {
+      if (!orb && (!b.target || done.has(b.target.index) || (b.target.index === TREE && !flow.finale))) {
         let left = mine.filter((t) => !done.has(t.index) && (t.index !== TREE || flow.finale)),
-          pick = () => left[Math.floor(Math.random() * left.length)] ?? mine[0];
+          needed = C.n === 3 ? left.filter((t) => t.zone < 4 && !(t.zone in (ch.seals ?? {}))) : [];
+        if (needed.length) left = needed;
+        let pick = () => left[Math.floor(Math.random() * left.length)] ?? mine[0];
         if (HUMAN) {
           let c = [pick(), pick(), pick()].sort((p, q) => Math.hypot(p.x - b.x, p.z - b.z) - Math.hypot(q.x - b.x, q.z - b.z));
           b.target = c[0];
@@ -154,9 +244,12 @@ async function runRoom(r) {
         } else b.target = pick();
       }
       let goal;
-      if (b.ammo <= 0) {
-        let near = b.drops.filter(Boolean).sort((p, q) => Math.hypot(p[0] - b.x, p[1] - b.z) - Math.hypot(q[0] - b.x, q[1] - b.z))[0];
+      if (!magic && b.ammo <= 0) {
+        let ready = map.SPRINGS?.filter((_, i) => springs[i] <= Date.now()) ?? [],
+          near = [...b.drops.filter(Boolean), ...ready].sort((p, q) => Math.hypot(p[0] - b.x, p[1] - b.z) - Math.hypot(q[0] - b.x, q[1] - b.z))[0];
         goal = near ?? [b.x, b.z];
+      } else if (orb) {
+        goal = [((b.id % 9) - 4) * 1.25, magic ? 4.5 + (b.id % 5) * .85 : 8.5 + (b.id % 5) * 1.2];
       } else if (HUMAN) {
         // 사람: 물체에서 3m 떨어져 천천히 돌며 보이는 쪽을 칠한다
         let t = b.target;
@@ -171,6 +264,17 @@ async function runRoom(r) {
           k = Math.max(0, d0 - t.r - 2) / d0;
         goal = [t.x * k, t.z * k];
       }
+      const rain = magic && boss.rain, wet = rain && inRain(b.x, b.z, rain);
+      if (rain) {
+        if (wet && Date.now() - rainAt >= b.rainDelay) {
+          const exits = [];
+          for (let r = .5; r <= 9 && !exits.length; r += .5) for (let i = 0; i < 24; i++) {
+            const a = i * Math.PI / 12, x = b.x + Math.sin(a) * r, z = b.z + Math.cos(a) * r;
+            if (map.inside(x, z) && !inRain(x, z, rain)) exits.push([x, z]);
+          }
+          goal = exits[0] ?? goal;
+        } else if (wet || inRain(...goal, rain)) goal = [b.x, b.z];
+      }
       let dx = goal[0] - b.x,
         dz = goal[1] - b.z,
         d = Math.hypot(dx, dz),
@@ -182,18 +286,42 @@ async function runRoom(r) {
       }
       b.ws.send(P.encodeMove({ x: b.x, z: b.z, yaw: Math.atan2(dx, dz), pitch: 0, act: d > 0.1 ? 1 : 0 }));
       b.cool = Math.max(0, b.cool - dt);
+      if (magic && frozen.size) {
+        const friend = [...frozen.values()].find((p) => Math.hypot(p.x - b.x, p.z - b.z) <= 8);
+        if (friend) {
+          const dx = friend.x - b.x, dz = friend.z - b.z, dy = -.6, len = Math.hypot(dx, dy, dz);
+          if ((b.rescueAt ?? 0) <= Date.now()) {
+            b.rescueAt = Date.now() + 400;
+            json(b.ws, { t: "shot", no: ++b.no, rescue: [b.x, 1.5, b.z, dx / len, dy / len, dz / len] });
+            out.shots++;
+          }
+          continue;
+        }
+      }
+      if (wet && Date.now() - rainAt >= b.rainDelay) continue;
+      if (orb) {
+        const [x, y, z] = ORB, dy = y - 1.25,
+          length = Math.hypot(x - b.x, dy, z - b.z);
+        if (b.cool <= 1e-9 && (magic || b.ammo > 0) && b.z >= 4 && length <= (HUMAN ? 15 : 25)) {
+          b.cool = HUMAN ? (magic ? 1.55 + Math.random() * .6 : .5 + Math.random() * .5) : P.LIMITS.cooldown;
+          if (!magic) b.ammo--;
+          json(b.ws, { t: "shot", no: ++b.no, orb: [b.x, 1.25, b.z, (x - b.x) / length, dy / length, (z - b.z) / length] });
+          out.shots++;
+        }
+        continue;
+      }
       // 잉크 몬스터: 가까이(사람 12m, 빠른 봇 20m) 있으면 먼저 쏜다
       let mob = null,
         md = HUMAN ? 12 : 20;
       for (let [k, [x, z]] of mobs) if (Math.hypot(x - b.x, z - b.z) < md) (md = Math.hypot(x - b.x, z - b.z)), (mob = k);
-      if (mob !== null && !CALM && b.cool <= 1e-9 && b.ammo > 0) {
+      if (mob !== null && !CALM && b.cool <= 1e-9 && (magic || b.ammo > 0)) {
         b.cool = HUMAN ? 0.5 + Math.random() * 0.5 : P.LIMITS.cooldown;
-        b.ammo--;
+        if (!magic) b.ammo--;
         json(b.ws, { t: "shot", no: ++b.no, mob });
         out.shots++;
         ch.mobShots = (ch.mobShots ?? 0) + 1;
       }
-      if (b.cool <= 1e-9 && b.ammo > 0 && Math.hypot(b.target.x - b.x, b.target.z - b.z) <= (HUMAN ? 15 : 25)) {
+      if (b.cool <= 1e-9 && (magic || b.ammo > 0) && Math.hypot(b.target.x - b.x, b.target.z - b.z) <= (HUMAN ? 15 : 25)) {
         let aim = b.target;
         if (HUMAN) {
           b.cool = 0.5 + Math.random() * 0.5;
@@ -202,7 +330,7 @@ async function runRoom(r) {
             if (near.length) aim = near[Math.floor(Math.random() * near.length)];
           }
         } else b.cool = P.LIMITS.cooldown;
-        b.ammo--;
+        if (!magic) b.ammo--;
         let cell = aim.cells[Math.floor(Math.random() * aim.cells.length)];
         // 사람은 자기 쪽에서 보이는 면만 맞힌다(물체 가운데에서 내 쪽 반)
         for (let k = 0; HUMAN && k < 12; k++) {
@@ -241,6 +369,7 @@ async function runRoom(r) {
     return;
   }
   json(teacher, { t: "close" });
+  lateWs?.close();
   for (let b of bots) b.ws.close();
   teacher.close();
 
@@ -261,11 +390,20 @@ async function runRoom(r) {
   const bake = C.bake,
     replay = paintCore({ min: bake.min, cells: bake.cells, occ: bake.occ, things: bake.things, backdrop: bake.backdrop, zones: bake.zones });
   // 사건 사이에 무작위로 조금씩 번지게 한다: 서버·학생 화면마다 번짐 진행이 달라도 같은 그림이 되는지(빼앗기의 settle)
-  for (let [k, e, d] of heard)
-    if ((replay.step(Math.random() * 0.4, Infinity), k === "t")) replay.apply({ type: d ? "done" : "undone", i: e });
-    else if (k === "b") replay.apply({ type: "backdrop", tier: e });
-    else if (e.id === MOB.id) replay.drain(e.cell, MOB.radius, MOB.amount, e.seed);
-    else e.id === P.COMBO.id ? replay.hit(e.cell, e.seed, P.COMBO.reach, P.COMBO.spread) : replay.hit(e.cell, e.seed);
+  function applyEvents(core, events) {
+    for (let [k, e, d] of events) {
+      core.step(Math.random() * .4, Infinity);
+      if (k === "t") core.apply({ type: d ? "done" : "undone", i: e });
+      else if (k === "b") core.apply({ type: "backdrop", tier: e });
+      else if (e.id === MOB.id) {
+        const rain = rainSpots(e.cell, e.seed);
+        if (rain) core.drainRain(rain, BOSS_RULE.rainRadius);
+        else core.drain(e.cell, MOB.radius, MOB.amount, e.seed);
+      } else if (e.id === P.COMBO.id) core.hit(e.cell, e.seed, P.COMBO.reach, P.COMBO.spread);
+      else core.hit(e.cell, e.seed);
+    }
+  }
+  applyEvents(replay, heard);
   for (let k = 0; k < 5000 && (replay.busy() || k < 2); k++) replay.step(1 / 20, Infinity);
   // 장이 끝났으면(마무리 번짐·자동 채움) 남은 물체를 채운다. 채움은 물체 칸을 모두 물들여 순서와 상관없이 같은 그림이 된다.
   if (flow.clear) {
@@ -274,11 +412,26 @@ async function runRoom(r) {
   }
   ch.replayDigest = replay.digest();
   ch.same = ch.replayDigest === ch.digest;
+  if (ch.n === 3 && lateSnap) {
+    replay.restore(lateSnap);
+    for (const [cell, seed, ago, big] of lateSnap.recent)
+      replay.hit(cell, seed, big ? P.COMBO.reach : undefined, big ? P.COMBO.spread : undefined, ago / 1000);
+    applyEvents(replay, lateHeard);
+    for (let k = 0; k < 5000 && replay.busy(); k++) replay.step(.05, Infinity);
+    ch.lateDigest = replay.digest();
+    ch.lateSame = ch.lateDigest === ch.digest;
+  }
   }
 }
 const t0 = Date.now();
 await Promise.all(Array.from({ length: ROOMS }, (_, r) => runRoom(r)));
 report.secs = Math.round((Date.now() - t0) / 1000);
-report.ok = report.rooms.every((o) => o.foreignIds === 0 && o.chapters.every((c) => c.same && !(c.mobMax > c.cap)) && o.maxPlayers <= PER && o.joined === PER && o.chapters.length === TO);
+report.ok = report.rooms.every((o) => o.foreignIds === 0 && o.chapters.every((c) =>
+  c.same && !(c.mobMax > c.cap) && (c.n === 3
+    ? c.bossAt > 0 && c.introSecs >= 5 && Object.keys(c.seals ?? {}).length === 4 && c.stage3At >= c.bossAt &&
+      c.purifyAt >= c.stage3At && c.nextAt >= c.purifyAt && c.points === c.goal && (!HELP || c.helped) &&
+      (!LATE || c.lateStage === 3 && c.lateSame)
+    : TO === 1 || c.clearAt > 0),
+) && o.maxPlayers <= PER + Number(LATE) && o.joined === PER && o.chapters.length === TO);
 console.log(JSON.stringify(report, null, 1));
 process.exit(0);

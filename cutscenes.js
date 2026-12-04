@@ -59,4 +59,46 @@ export const CUTS = {
       { at: 38, name: "pageTurn", next: { title: "제3장 · 검은 잉크에 잠긴 왕궁", note: "다음 이야기가 곧 이어져요" } },
     ],
   },
+  bossIntro: {
+    dur: 5,
+    minWatch: 0, // 늦게 입장해도 남은 시간만큼 광장으로 내려오는 모습을 본다
+    camera: [
+      { at: 0, pos: "start", look: "start" },
+      { at: 1.05, pos: [8, 7, -16], look: [0, 4.6, -29] },
+      { at: 2.35, pos: [13, 8.2, -10], look: [0, 5, -23] },
+      { at: 3.65, pos: [12, 6.8, 3], look: [0, 3.2, -6] },
+      { at: 5, pos: [5, 5.5, 14], look: [0, 2, 0] },
+    ],
+    subs: [{ at: .15, text: "네 봉인석이 모두 빛나요!", secs: 2 }, { at: 2.3, text: "잉크 정령이 광장으로 내려와요!", secs: 2.5 }],
+    events: [],
+  },
+  ch3end: {
+    dur: 38,
+    camera: [
+      { at: 0, pos: "start", look: "start" },
+      { at: 1.4, pos: [5.4, 4.7, 10], look: [0, 1.9, 0] },
+      { at: 2.6, pos: [4.5, 5.1, 11], look: [0, 2, 0] },
+      { at: 6.7, pos: [10, 11, 19], look: [0, 2.5, 0] },
+      { at: 9.5, pos: [4.5, 5.5, 11], look: [.7, 3.7, 0] },
+      { at: 12.5, pos: [4, 3.7, 9], look: [1.3, 2.5, .4] },
+      { at: 15, pos: [6, 5, 9.8], look: [1.7, 2, .6] },
+      { at: 22, pos: [-27, 19, 19], look: [0, 4, -6] },
+      { at: 30, pos: [0, 56, 49], look: [0, 1, -7] },
+      { at: 38, pos: [0, 56, 49], look: [0, 1, -7] },
+    ],
+    subs: [
+      { at: 2.4, text: "잉크 정령 안에 숨어 있던 색이\n왕궁 곳곳으로 퍼져요.", secs: 4.4 },
+      { at: 8, text: "「내 별빛을 되찾아 줘서 고마워요!」", secs: 3.5 },
+      { at: 12, text: "작은 그림자는 수줍게 몸을 숨겼어요.", secs: 3.6 },
+      { at: 20, text: "별이 다시 빛나요.\n이제 마을로 돌아갈 시간이에요.", secs: 5.5 },
+    ],
+    events: [
+      { at: 2.1, name: "bloomWave" },
+      { at: 3.2, name: "horizonWash" },
+      { at: 5, name: "wave", on: true },
+      { at: 27, name: "wave", on: false },
+      { at: 30, name: "snapPage" },
+      { at: 33.5, name: "pageTurn", next: { title: "마을로 돌아가요", illustration: "/assets/village-illustration.webp" } },
+    ],
+  },
 };

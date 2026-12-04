@@ -1,6 +1,6 @@
 // 선생님 화면 최소판(PRD 19장, UI·UX 설계 10장): 방 만들기 → 대기(큰 방 번호, 입장 현황, 입장 잠금, 시작) → 진행(진행률, 구역, 연결 끊김, 일시정지).
 // 1장 끝: 남은 곳 채우기·다음 장으로·컷신 건너뛰기, 장 전환 내레이션 자막(M3).
-// shortcut: 3D 보기, 도와주기·카운트다운·축제·엔딩 버튼은 M7에서 이 화면에 더한다.
+// shortcut: 3D 보기, 카운트다운·축제·엔딩 버튼은 이후에 더한다.
 import { connect } from "./net.js";
 import { CUTS } from "./cutscenes.js";
 
@@ -88,6 +88,15 @@ function show(m) {
   );
   room.querySelector(".progress").textContent = `진행 ${Math.round(m.progress * 100)}%`;
   room.querySelector(".zones").textContent = m.zones.map((z, i) => `${m.zoneNames?.[i] ?? ZONES[i] ?? "구역 " + (i + 1)} ${Math.round(z * 100)}`).join(" · ");
+  const boss = room.querySelector(".bossProgress"), help = room.querySelector("[name=help]");
+  const fighting = m.phase === "boss";
+  room.querySelector(".progress").hidden = room.querySelector(".zones").hidden = fighting;
+  boss.hidden = help.hidden = !fighting;
+  if (fighting) {
+    boss.textContent = `보스 정화량 ${m.boss.points} / ${m.boss.goal}`;
+    help.disabled = m.boss.help;
+    help.textContent = m.boss.help ? "도와주는 중" : "도와주기";
+  }
   let lost = m.names.filter((_, i) => m.taken[i] && !m.online[i]);
   room.querySelector(".lost").textContent = lost.length ? "연결 끊김: " + lost.join(", ") : "";
   room.querySelector("[name=lock]").textContent = m.locked ? "입장 잠금 풀기" : "입장 잠금";
@@ -97,6 +106,7 @@ function show(m) {
 room.querySelector("[name=lock]").addEventListener("click", () => net.send({ t: "lock", v: !state.locked }));
 room.querySelector("[name=start]").addEventListener("click", () => net.send({ t: "start" }));
 room.querySelector("[name=pause]").addEventListener("click", () => net.send({ t: "pause", v: !state.paused }));
+room.querySelector("[name=help]").addEventListener("click", () => net.send({ t: "help" }));
 room.querySelector("[name=fill]").addEventListener("click", () => {
   if (confirm("남은 곳을 모두 채우고 장을 마칠까요?")) net.send({ t: "fill" });
 });

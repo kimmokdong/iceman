@@ -49,7 +49,7 @@ export function mobSim({ core, holes, inside, obstacles = [], random = Math.rand
     return best;
   }
   function wanderGoal(m) {
-    let [hx, hz] = holes[m.home];
+    let [hx, hz] = m.origin ?? holes[m.home];
     for (let k = 0; k < 10; k++) {
       let a = random() * Math.PI * 2,
         r = 2 + random() * 4,
@@ -73,13 +73,20 @@ export function mobSim({ core, holes, inside, obstacles = [], random = Math.rand
     slots,
     open,
     count: () => slots.filter(Boolean).length,
+    spit(people, count) {
+      const n = Math.max(0, Math.min(count, mobCap(people) - slots.filter(Boolean).length));
+      for (let i = 0; i < n; i++) {
+        const a = i * Math.PI * 2 / count, x = Math.sin(a) * 2.8, z = Math.cos(a) * 2.8;
+        slots[slots.indexOf(null)] = { x, z, hp: MOB.hp, origin: [x, z], target: null, goal: null, wait: MOB.every, stuck: 0, mark: [x, z] };
+      }
+    },
     // 사건을 돌려준다: drains [{cell, seed, near}](이미 core에 적용함, near: 끝 상태로 마친 번짐 범위), holes(맨홀이 닫혔으면 true)
-    update(dt, people) {
+    update(dt, people, gatesOpen = true) {
       const out = { drains: [], holes: false };
-      holes.forEach((h, i) => {
+      if (gatesOpen) holes.forEach((h, i) => {
         if (open[i] && zoneDone(h[2]) >= MOB.close) (open[i] = false), (out.holes = true);
       });
-      if ((spawnT -= dt) <= 0) {
+      if (gatesOpen && (spawnT -= dt) <= 0) {
         spawnT = MOB.spawn;
         let free = slots.indexOf(null),
           gates = open.map((o, i) => (o ? i : -1)).filter((i) => i >= 0);

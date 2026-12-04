@@ -222,7 +222,7 @@ export function paintCore({ min, cells, occ, floorY = () => 0, things: list = []
   }
 
   const blooms = [],
-    grow = (f, dur, age = 0, far = false) => f.cells.length && blooms.push({ cells: f.cells, dist: f.dist, reach: f.reach, t: Math.min(age, dur), dur, lo: 0, far });
+    grow = (f, dur, age = 0, far = false, filling = null, lo = 0) => f.cells.length && blooms.push({ cells: f.cells, dist: f.dist, reach: f.reach, t: Math.min(age, dur), dur, lo, far, filling });
   // dist가 오름차순이라 번짐 앞쪽 띠(다 젖은 칸 lo부터 아직 안 닿은 칸 앞까지)만 본다.
   function spread(b, dt) {
     b.t = Math.min(b.dur, b.t + dt);
@@ -289,12 +289,22 @@ export function paintCore({ min, cells, occ, floorY = () => 0, things: list = []
         then: () => {
           b.ready = st.ready[i] ??= { cells: job.cells, dist: job.dist, reach: job.reach };
           st.flood[i] = null; // 계산이 끝난 작업은 처음 연 방의 자료를 붙잡지 않게 놓는다
-          if (b.done) grow(b.ready, 3.5, 0, true);
+          if (b.fade) fillBackdrop(b, ...b.fade);
         },
       });
     }
     return b;
   });
+
+  function fillBackdrop(b, age = 0, lo = 0) {
+    b.done = true;
+    if (!b.ready) {
+      b.fade = [age, lo];
+      return;
+    }
+    b.fade = null;
+    grow(b.ready, 3.5, age, true, null, lo);
+  }
 
   const ratio = (t) => {
     let sum = 0;
@@ -308,7 +318,7 @@ export function paintCore({ min, cells, occ, floorY = () => 0, things: list = []
     t.done = true;
     let src = t.cells.filter((n) => value[n] >= 128);
     if (!src.length) src = t.samples.slice(0, 1);
-    jobs.unshift({ fill: true, job: floodJob(src, 999, (m) => t.own.has(m), 7000 + t.index * 16 + (t.fills++ & 15)), then: (f) => grow(withRest(f, t.cells), 1.8) });
+    jobs.unshift({ fill: true, filling: t.index, job: floodJob(src, 999, (m) => t.own.has(m), 7000 + t.index * 16 + (t.fills++ & 15)), then: (f) => grow(withRest(f, t.cells), 1.8, 0, false, t.index) });
   }
   // 채움이 닿지 못한 물체 칸(표면이 떨어진 조각)도 맨 끝에 물들인다. 어느 칸에서 채우기 시작했는지(판정 때의 값)와
   // 상관없이 결과가 같아야 서버·학생 화면이 같은 그림으로 끝난다(설계 3-3).
@@ -408,6 +418,18 @@ export function paintCore({ min, cells, occ, floorY = () => 0, things: list = []
       if (t?.done) t.drained = true;
       return f;
     },
+    // 세 원이 겹쳐도 각 표면 칸은 한 번만 줄인다. 높이와 표면 연결 여부는 상관없다.
+    drainRain(spots, radius) {
+      const cells = [], at = [0, 0, 0], r2 = radius * radius;
+      for (const n of surfaceList()) {
+        const [x, , z] = centre(n, at);
+        if (spots.some(([cx, cz]) => (x - cx) ** 2 + (z - cz) ** 2 <= r2)) cells.push(n);
+      }
+      const near = settle(cells), hit = new Set(cells);
+      for (const n of cells) dry(n, Math.ceil(value[n] / 2));
+      for (const t of things) if (t.done && t.cells.some((n) => hit.has(n))) t.drained = true;
+      return { near };
+    },
     // 쌓인 채움을 budget(ms)만큼 계산하고 번짐을 dt(초)만큼 진행한다.
     step(dt, budget = 3) {
       runJobs(budget);
@@ -433,8 +455,7 @@ export function paintCore({ min, cells, occ, floorY = () => 0, things: list = []
       let part = things.length ? doneCount() / things.length : 0;
       backdrop.forEach((b, i) => {
         if (b.done || part < TIERS[i]) return;
-        b.done = true;
-        if (b.ready) grow(b.ready, 3.5, 0, true); // 아직 계산 중이면 끝나는 대로 번진다(then)
+        fillBackdrop(b);
         events.push({ type: "backdrop", tier: i });
       });
       return events;
@@ -449,8 +470,7 @@ export function paintCore({ min, cells, occ, floorY = () => 0, things: list = []
       if (e.type === "backdrop") {
         let b = backdrop[e.tier];
         if (!b || b.done) return null;
-        b.done = true;
-        if (b.ready) grow(b.ready, 3.5, 0, true);
+        fillBackdrop(b);
         return { type: "backdrop", tier: e.tier };
       }
       let t = things[e.i];
@@ -464,22 +484,33 @@ export function paintCore({ min, cells, occ, floorY = () => 0, things: list = []
       let list = surfaceList(),
         values = new Uint8Array(list.length);
       for (let q = 0; q < list.length; q++) values[q] = value[list[q]];
-      return { values, done: things.filter((t) => t.done).map((t) => t.index), drained: things.filter((t) => t.drained).map((t) => t.index), fills: things.map((t) => t.fills), backdrop: backdrop.map((b) => b.done) };
+      const filling = [...new Set([...jobs, ...blooms].flatMap((b) => b.filling == null ? [] : [b.filling]))];
+      const fading = backdrop.map((b) => {
+        const bloom = b.ready && blooms.find((v) => v.far && v.cells === b.ready.cells);
+        return bloom ? [bloom.t, bloom.lo] : b.fade ?? null;
+      });
+      return { values, filling, fading, done: things.filter((t) => t.done).map((t) => t.index), drained: things.filter((t) => t.drained).map((t) => t.index), fills: things.map((t) => t.fills), backdrop: backdrop.map((b) => b.done) };
     },
     // 서버 그림으로 덮어쓴다: 내 화면에만 있던 번짐(거절된 발 등)도 지운다.
-    // 색을 빼앗긴 완성 물체(drained)는 채움이 이미 끝났으므로 다시 채우지 않는다(빼앗긴 자리가 되살아나지 않게).
-    restore({ values, done, drained = [], fills, backdrop: bd }) {
+    // 이미 끝난 채움은 스냅숏 값에 들어 있다. 진행 중인 채움만 이어서 빼앗긴 색이 되살아나지 않게 한다.
+    restore({ values, done, drained = [], fills, backdrop: bd, filling = done.filter((i) => !drained.includes(i)), fading = bd?.map((d) => d ? [0, 0] : null) }) {
       let list = surfaceList();
       value.fill(0);
       dirty.fill(1);
       blooms.length = 0;
       for (let i = jobs.length - 1; i >= 0; i--) if (jobs[i].fill) jobs.splice(i, 1);
       for (let t of things) (t.done = false), (t.drained = drained.includes(t.index));
-      for (let b of backdrop) b.done = false;
+      for (let b of backdrop) (b.done = false), (b.fade = null);
       for (let q = 0; q < list.length && q < values.length; q++) if (values[q]) wet(list[q], values[q]);
-      things.forEach((t, i) => (t.fills = Math.max(0, (fills[i] ?? 0) - (done.includes(i) && !t.drained ? 1 : 0))));
-      for (let i of done) if (things[i] && !things[i].done) things[i].drained ? (things[i].done = true) : fill(things[i]); // 서버에서 아직 채우는 중이어도 끝까지 채운다
-      bd.forEach((d, i) => d && backdrop[i] && !backdrop[i].done && ((backdrop[i].done = true), backdrop[i].ready && grow(backdrop[i].ready, 3.5)));
+      things.forEach((t, i) => (t.fills = Math.max(0, (fills[i] ?? 0) - Number(filling.includes(i)))));
+      for (const i of filling) if (things[i]) fill(things[i]);
+      for (const t of things) t.done = done.includes(t.index);
+      bd?.forEach((done, i) => {
+        const b = backdrop[i];
+        if (!done || !b) return;
+        if (fading[i]) fillBackdrop(b, ...fading[i]);
+        else b.done = true;
+      });
     },
     hold,
     progress: () => (things.length ? doneCount() / things.length : 0),

@@ -77,7 +77,7 @@ export function cutPlayer({ camera, handlers }) {
       if (!def || cur?.id === id) return;
       cur = { ...start(def), id, at, now };
       handlers.begin?.(def);
-      if (def.dur - (now() - at) / 1000 < 3) this.skip();
+      if (def.dur - (now() - at) / 1000 <= (def.minWatch ?? 3)) this.skip();
     },
     skip() {
       if (!cur) return;
@@ -95,6 +95,7 @@ export function cutPlayer({ camera, handlers }) {
       if (t < 0) return;
       place(Math.min(t, cur.def.dur));
       fire(t);
+      handlers.frame?.(cur.def, t);
       subtitle(t);
       if (t >= cur.def.dur) finish();
     },
