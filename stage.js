@@ -139,6 +139,7 @@ export async function start({ online = null } = {}) {
       testRow("진행 표시", [["A 띠", "A"], ["B 카드", "B"]], () => game.progressUi(), (k) => game.progressUi(k));
       let preset = 0;
       testRow("진행", [0, 0.1, 0.5, 0.8, 0.95, 1].map((v) => [Math.round(v * 100) + "%", v]), () => preset, (v) => game.complete((preset = v)));
+      if (world.palace) testRow("보스", [["50%", 0.5], ["정화", 1]], () => null, (v) => game.bossPointsForLab(v));
     }
     const free = (x, z) => world.inside(x, z) && world.obstacles.every(([ox, oz, r]) => Math.hypot(x - ox, z - oz) > r);
     // 서버가 자리를 고치면(너무 빠름·지도 밖) 카메라째 옮긴다

@@ -924,6 +924,18 @@ export function paintGame({ scene, camera, controls, renderer, world, player, sk
     onBossReady: (f) => (onBossReady = f),
     onPurified: (f) => (onPurified = f),
     soloBoss() { if (!net && !boss) setBoss(beginBoss(1)); },
+    // 시험 패널(혼자 놀기): 보스 점수를 frac까지 한 번에 올린다(구슬 맞히기를 되풀이해 단계 바뀜도 같은 길로)
+    bossPointsForLab(frac) {
+      if (net || !boss || boss.points >= boss.goal) return;
+      const next = { ...boss };
+      while (next.points < Math.min(next.goal, Math.ceil(next.goal * frac))) purifyHit(next);
+      setBoss(next);
+      if (next.points === next.goal) {
+        sim.clear();
+        monsters.setList([]);
+        onPurified?.();
+      }
+    },
     bossActionForLab(action) {
       if (net || !world.palace || !["rain", "mobs", "cover"].includes(action)) return;
       if (!introStarted) {
