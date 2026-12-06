@@ -1,10 +1,17 @@
 // 1장 지도의 모양(Three.js 없음): 서버와 브라우저가 같이 쓴다. 걸을 수 있는 곳, 출발점, 구역, 방울 자리(PRD 10장).
-// 약 70 × 70m 둥근 숲. 가운데 나무 정령 빈터(지름 20m) + 둘레 순환 오솔길(반지름 19m) + 바깥 구역 넷.
+// 지름 129m의 둥근 숲. 가운데 빈터와 안쪽 오솔길을 바깥 순환길이 둘러싼다.
 // 각도 a는 x = r·sin(a), z = r·cos(a). 남쪽(+z)이 출발 쪽이다.
-export const RADIUS = 33.5, // 걸을 수 있는 둥근 땅(이 밖은 배경 숲)
+export const INNER_RADIUS = 33.5, // 원래 숲 배치에 쓰던 경계
+  RADIUS = 64.5, // 걸을 수 있는 둥근 땅(이 밖은 배경 숲)
   CLEARING = 10, // 가운데 빈터 반지름
   RING = 19, // 순환 오솔길 가운데 반지름
   RING_W = 4, // 오솔길 폭
+  OUTER_RING = 46.5,
+  OUTER_W = 3.2,
+  TRAIL_START = 34.5,
+  TRAIL_END = 61.5,
+  TRAIL_W = 2.6,
+  TRAIL_ANGLES = [0, Math.PI / 2, Math.PI, -Math.PI / 2],
   spawn = [0, 7], // 빈터 남쪽. 바깥 숲(남쪽)을 보고 선다: 큰 나무는 마지막에 다 같이 깨운다
   FACE = 0, // 출발 때 보는 방향(라디안, +z)
   TREE = [0, -2]; // 거대한 나무 정령(장 마무리)
@@ -32,5 +39,5 @@ export function spot(random = Math.random) {
 // 잠든 잉크 웅덩이(PRD 10장): 순환 오솔길 바깥쪽 가장자리 6곳(30°마다 띄워 60° 간격). 길은 물체를 비워 두므로 겹치지 않는다.
 export const PUDDLES = [1, 3, 5, 7, 9, 11].map((k) => polar((k * Math.PI) / 6, RING + 0.8).map((v) => Math.round(v * 100) / 100));
 
-// 물감 방울 수: 인원 × 1.5개(PRD 7-4)
-export const DROP_RATE = 1.5;
+// 물감 방울 수: 인원 × 3개(숲이 넓어져 그만큼 늘렸다. 서버 상한 90개)
+export const DROP_RATE = 3;

@@ -4,14 +4,34 @@
 // 잠든 모습 그대로 표면 격자에 구워지므로, 깨기 전에는 움직이지 않는다.
 import * as T from "three";
 import { part, merge, material, shape as g, uni } from "./art.js";
+import { sound } from "./sound.js";
+import { L } from "./lines.js"; // 게임 속 글은 대사.md에서 읽는다
 
+// 한 줄 말(3학년이 읽을 쉬운 말, 20자 안팎). wake: 깨어나는 순간(멀리서 쏜 학생도 본다), near: 다가가면 차례로(인사·놀이 귀띔).
 const LINES = {
-  pine: ["데굴데굴, 고마워요!", "숲이 다시 반짝여요!"],
-  lantern: ["불을 켜 줘서 고마워요!", "길을 밝혀 줄게요!"],
-  tree: ["으아함… 잘 잤다!", "모두 고마워요!"],
-  cookie: ["고마워요! 춤출래요!", "달콤한 색이 돌아왔어요!"],
-  gift: ["고마워요! 리본으로 인사해요!", "선물이 다시 반짝여요!"],
+  pine: {
+    wake: [L("S1-깸1", "데굴데굴, 고마워요!"), L("S1-깸2", "와, 내 색이 돌아왔어요!"), L("S1-깸3", "숲이 다시 반짝여요!")],
+    near: [L("S1-곁1", "같이 구를래요? 데굴데굴!"), L("S1-곁2", "반짝이는 방울을 주우면 물감이 차요!"), L("S1-곁3", "저기 하얀 나무도 깨워 줘요!")],
+  },
+  lantern: {
+    wake: [L("S2-깸1", "불을 켜 줘서 고마워요!"), L("S2-깸2", "이제 길을 밝혀 줄게요!"), L("S2-깸3", "따뜻한 빛이 돌아왔어요!")],
+    near: [L("S2-곁1", "어두운 길은 제가 비출게요!"), L("S2-곁2", "높은 곳은 위를 보고 쏘면 닿아요!"), L("S2-곁3", "셋이 한곳을 쏘면 무지개가 터져요!")],
+  },
+  tree: {
+    wake: [L("S3-깸1", "으아함… 잘 잤다!"), L("S3-깸2", "모두 고마워요!")],
+    near: [L("S3-곁1", "숲을 깨워 줘서 고마워요!"), L("S3-곁2", "마을도 색을 잃었대요. 어서 가 봐요!")],
+  },
+  cookie: {
+    wake: [L("S4-깸1", "고마워요! 춤출래요!"), L("S4-깸2", "달콤한 색이 돌아왔어요!"), L("S4-깸3", "몸이 다시 말랑말랑해요!")],
+    near: [L("S4-곁1", "같이 춤춰요! 하나 둘, 하나 둘!"), L("S4-곁2", "잉크 몬스터가 색을 훔쳐요. 쏴서 쫓아 줘요!"), L("S4-곁3", "갓 구운 색이 참 좋아요!")],
+  },
+  gift: {
+    wake: [L("S5-깸1", "고마워요! 리본으로 인사해요!"), L("S5-깸2", "선물이 다시 반짝여요!"), L("S5-깸3", "짜잔, 색이 돌아왔어요!")],
+    near: [L("S5-곁1", "안녕! 리본 흔드는 것 봤어요?"), L("S5-곁2", "왕궁의 별을 찾아야 트리에 불이 켜져요!"), L("S5-곁3", "크리스마스가 기다려져요!")],
+  },
 };
+// 밤 마을(축제): 모두 깨어 있다. 다가가면 축하 인사를 한다.
+const FEST = [L("S-축제1", "메리 크리스마스!"), L("S-축제2", "색을 되찾아 줘서 고마워요!"), L("S-축제3", "오늘은 실컷 놀아요!"), L("S-축제4", "트리가 정말 예뻐요!")];
 
 // 몸(칠하기 재질) + 뜬 눈(늘 색이 있는 단색, 깨면 보임)
 function body(parts) {
@@ -197,78 +217,134 @@ export function spiritLife(list, { camera, things, awake = false }) {
     s.wake = awake ? 1 : 0; // 0 잠듦 → 1 깨어남
     s.t = awake ? 2 : 0;
     s.base = s.root.rotation.y;
+    s.face = s.base; // 지금 보는 쪽(가까운 학생을 돌아본다)
+    s.was = awake; // 지난 프레임에 깨어 있었나(막 깨어난 순간을 잡는다)
+    s.close = false; // 학생이 가까이 있나
+    s.greet = 9; // 인사 동작이 시작된 뒤 지난 초
+    s.hail = false; // 막 다가왔다: 곧 인사말을 한다
+    s.line = 0; // 다음에 할 말 번호
+    s.every = 7 + (Math.abs(Math.round(s.x * 13 + s.z * 7)) % 5); // 기쁨 동작 주기(초): 정령마다 달라 한꺼번에 움직이지 않는다
     s.said = -99;
+    s.until = -99;
     s.bubble = document.createElement("span");
     s.bubble.hidden = true;
     bubbles.append(s.bubble);
   }
   const mats = (s) => [s.mesh, ...(s.arms ?? [])].map((m) => m.material.uniforms.awake);
-  let clock = 0;
+  let clock = 0,
+    fairy, // 요정 말풍선(HUD가 만든 뒤에 찾는다)
+    lastWake = -9; // 깨어나는 말이 마지막으로 뜬 때(겹쳐 뜨지 않게)
+  function say(s, text, secs = 3) {
+    s.said = clock;
+    s.until = clock + secs;
+    s.bubble.textContent = text;
+    s.half = 0; // 말풍선 너비의 절반(+여백): 화면에 보일 때 다시 잰다
+  }
+  // 각도를 가까운 쪽으로 조금씩 돌린다
+  const turn = (a, b, k) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * k;
   return {
     list,
     // 시험·서버 사건용: 바로 깨우기
     wakeNow(s) {
       s.wake = 1;
     },
+    // me: 내 자리 { x, z, quiet }. quiet(컷신 중)이면 새로 말을 걸지 않는다. 없으면(점등식) 말도 돌아보기도 없다.
     update(dt, me, cheer = false) {
       clock += dt;
+      const talk = me && !me.quiet;
+      // 한꺼번에 여럿이 깨어날 때(늦은 입장 복원, 장 마무리 번짐)는 깨어나는 말을 하지 않는다: 말풍선이 화면을 덮지 않게
+      let flips = 0;
+      for (let s of list) if (!s.was && (awake || s.thing?.done)) flips++;
       for (let s of list) {
-        let on = awake || s.thing?.done;
+        let on = awake || s.thing?.done,
+          far = me ? Math.hypot(me.x - s.x, me.z - s.z) : Infinity;
+        // 막 깨어났다: 멀리서 쏜 학생도 보게 그 자리에서 고맙다고 한다(30m 안, 0.4초에 하나씩만)
+        if (on && !s.was && talk && flips <= 2 && far < 30 && clock - lastWake > 0.4) {
+          lastWake = clock;
+          let lines = LINES[s.kind].wake;
+          say(s, lines[Math.abs(Math.round(s.x * 3 + s.z * 5)) % lines.length], 3.5);
+        }
+        if (on && !s.was && flips <= 2) sound.play("spirit", { at: [s.x, s.z] }); // 소리: 정령이 깨어난다(한꺼번에 깨어날 때는 조용히)
+        s.was = on;
         s.wake = Math.max(0, Math.min(1, s.wake + (on ? dt / 0.6 : -dt / 0.6)));
         for (let u of mats(s)) u.value = s.wake;
         s.open.visible = s.wake > 0.5;
         if (!on && s.wake === 0) {
           s.t = 0;
+          s.face = s.base;
+          s.close = s.hail = false;
           s.root.position.y = 0;
           s.root.rotation.set(0, s.base, 0);
           s.root.scale.setScalar(1);
           if (s.kind === "gift") s.arms[0].rotation.set(0, 0, 0), (s.arms[0].position.y = 0.73); // 잠든 모습(구운 자리)으로
+          s.bubble.hidden = true;
           continue;
         }
         s.t += dt;
+        // 다가오면 돌아보고 인사한다(큰 나무는 돌지 않고 가지만 흔든다). 멀어지면 제자리를 본다.
+        let close = s.wake === 1 && far < (s.kind === "tree" ? 9 : 3.5);
+        if (close && !s.close) (s.greet = 0), (s.hail = true);
+        s.close = close;
+        s.greet += dt;
+        if (s.kind !== "tree") s.face = turn(s.face, close ? Math.atan2(me.x - s.x, me.z - s.z) : s.base, 1 - Math.exp(-dt * 6));
         let t = s.t,
-          hop = t < 1.2 ? Math.abs(Math.sin(t * Math.PI * 2.5)) * (1.2 - t) * 0.5 : 0; // 깨는 순간 통통
+          hop = t < 1.2 ? Math.abs(Math.sin(t * Math.PI * 2.5)) * (1.2 - t) * 0.5 : 0, // 깨는 순간 통통
+          hello = s.greet < 0.7 ? Math.sin((s.greet / 0.7) * Math.PI) : 0, // 인사: 한 번 폴짝
+          beat = t > 4 ? (((clock + s.x) % s.every) + s.every) % s.every : 9, // 가끔 하는 기쁨 동작(1초). 깨어난 직후 동작이 끝난 뒤부터
+          spin = beat < 1 ? beat : 0,
+          joy = beat < 1 ? Math.sin(beat * Math.PI) : 0;
         if (s.kind === "pine") {
-          // 데굴데굴: 깬 뒤 2초 굴러 한 바퀴 돌고, 그 뒤로는 가끔 몸을 흔든다
-          let roll = t > 0.8 && t < 2.8 ? (t - 0.8) / 2 : t >= 2.8 ? 1 : 0;
-          s.root.rotation.set(0, s.base + roll * Math.PI * 2, Math.sin(roll * Math.PI * 2) * 0.6);
-          s.root.position.y = hop * 0.6 + Math.max(0, Math.sin(clock * 3 + s.x)) * 0.05;
+          // 데굴데굴: 깬 뒤 2초 굴러 한 바퀴 돌고, 그 뒤로는 가끔 몸을 흔들다 한 바퀴 더 구른다
+          let roll = (t > 0.8 && t < 2.8 ? (t - 0.8) / 2 : t >= 2.8 ? 1 : 0) + spin;
+          s.root.rotation.set(0, s.face + roll * Math.PI * 2, Math.sin(roll * Math.PI * 2) * 0.6);
+          s.root.position.y = hop * 0.6 + Math.max(0, Math.sin(clock * 3 + s.x)) * 0.05 + hello * 0.25;
         } else if (s.kind === "lantern") {
+          // 속불이 일렁이고, 가끔 환하게 밝아진다
           let glow = Math.min(1, t / 0.8);
-          s.core.material.opacity = glow * (0.75 + 0.15 * Math.sin(clock * 4 + s.z));
-          s.pool.material.opacity = glow * 0.28;
-          s.root.position.y = hop * 0.5;
-          s.root.rotation.set(0, s.base, Math.sin(clock * 1.6 + s.x) * 0.06);
+          s.core.material.opacity = Math.min(1, glow * (0.75 + 0.15 * Math.sin(clock * 4 + s.z)) + joy * 0.25);
+          s.pool.material.opacity = glow * 0.28 + joy * 0.14;
+          s.root.position.y = hop * 0.5 + hello * 0.22 + joy * 0.1;
+          s.root.rotation.set(0, s.face, Math.sin(clock * 1.6 + s.x) * 0.06);
         } else if (s.kind === "cookie") {
-          // 통통 뛰며 춤: 좌우로 흔들며 두 박자마다 뛴다
-          s.root.position.y = hop * 0.6 + Math.abs(Math.sin(clock * 4 + s.x)) * 0.12;
-          s.root.rotation.set(0, s.base + Math.sin(clock * 2 + s.z) * 0.5, Math.sin(clock * 4 + s.x) * 0.15);
+          // 통통 뛰며 춤: 좌우로 흔들며 두 박자마다 뛰고, 가끔 한 바퀴 빙글 돈다
+          s.root.position.y = hop * 0.6 + Math.abs(Math.sin(clock * 4 + s.x)) * 0.12 + hello * 0.25 + joy * 0.2;
+          s.root.rotation.set(0, s.face + Math.sin(clock * 2 + s.z) * 0.5 + spin * Math.PI * 2, Math.sin(clock * 4 + s.x) * 0.15);
         } else if (s.kind === "gift") {
-          // 리본 매듭을 흔들어 인사하고, 뚜껑째 들썩인다
-          s.arms[0].rotation.set(0, Math.sin(clock * 2) * 0.4, Math.sin(clock * 5 + s.x) * 0.35);
-          s.arms[0].position.y = 0.73 + Math.max(0, Math.sin(clock * 3 + s.z)) * 0.05;
-          s.root.position.y = hop * 0.5;
+          // 리본 매듭을 흔들어 인사하고, 뚜껑째 들썩인다. 가끔 리본이 폴짝 솟는다
+          s.arms[0].rotation.set(0, Math.sin(clock * 2) * 0.4, Math.sin(clock * 5 + s.x) * (0.35 + hello * 0.5));
+          s.arms[0].position.y = 0.73 + Math.max(0, Math.sin(clock * 3 + s.z)) * 0.05 + joy * 0.16;
+          s.root.position.y = hop * 0.5 + hello * 0.22 + joy * 0.12;
+          s.root.rotation.set(0, s.face, 0);
         } else {
-          // 나무 정령: 가지를 흔들고, 깬 직후 하품
-          for (let a of s.arms) a.rotation.z = a.userData.side * (0.25 * Math.sin(clock * 1.4) + (t < 3 ? Math.sin(t * 2) * 0.4 : 0));
+          // 나무 정령: 가지를 흔들고, 깬 직후 하품. 다가오면 가지를 크게 흔들어 인사한다
+          for (let a of s.arms) a.rotation.z = a.userData.side * (0.25 * Math.sin(clock * 1.4) + (t < 3 ? Math.sin(t * 2) * 0.4 : 0) + hello * 0.45 + joy * 0.2);
           let yawn = t > 0.6 && t < 2.6 ? Math.sin(((t - 0.6) / 2) * Math.PI) : 0;
           s.mouth.scale.set(0.35 + yawn * 0.2, 0.05 + yawn * 0.4, 0.05);
           s.root.scale.set(1, 1 + hop * 0.04, 1);
         }
         if (cheer) s.root.position.y += Math.max(0, Math.sin(clock * 6 + s.x)) * .55;
         s.root.scale.y = s.kind === "tree" ? s.root.scale.y : 1 + (hop ? -0.08 * Math.sin(t * 15) : 0);
-        // 다가가면 한 줄 말(2~3m 안, 20초에 한 번)
-        let near = me && Math.hypot(me.x - s.x, me.z - s.z) < (s.kind === "tree" ? 9 : 3);
-        if (near && s.wake === 1 && clock - s.said > 20) {
-          s.said = clock;
-          s.bubble.textContent = LINES[s.kind][Math.floor(clock) % 2];
+        // 다가가면 한 줄 말: 다가온 순간(앞말이 끝난 뒤, 들락날락해도 4초에 한 번), 그리고 곁에 머물면 12초마다 다음 말을 차례로
+        if (close && talk && clock >= s.until && clock - s.said > (s.hail ? 4 : 12)) {
+          s.hail = false;
+          let lines = awake ? FEST : LINES[s.kind].near;
+          say(s, lines[(s.line++ + (awake ? Math.abs(Math.round(s.x + s.z)) : 0)) % lines.length]);
         }
-        let showing = clock - s.said < 3;
+        let showing = clock < s.until;
         s.bubble.hidden = !showing;
         if (showing) {
           v.set(s.x, s.h + 0.4, s.z).project(camera);
           if (v.z > 1 || Math.abs(v.x) > 1.1 || Math.abs(v.y) > 1.1) s.bubble.hidden = true;
-          else s.bubble.style.transform = `translate(${((v.x + 1) / 2) * innerWidth}px, ${((1 - v.y) / 2) * innerHeight}px) translate(-50%, -100%)`;
+          else {
+            // 위쪽 진행 표시·화면 가장자리에 가리지 않게 안쪽으로 당긴다(긴 말도 잘리지 않게 말풍선 너비만큼).
+            // 왼쪽 위에 요정 말풍선이 떠 있으면 그 아래로 내린다
+            if (!s.half) s.half = s.bubble.offsetWidth / 2 + 8;
+            fairy ??= document.querySelector("#hud .fairy");
+            let bx = Math.max(s.half, Math.min(innerWidth - s.half, ((v.x + 1) / 2) * innerWidth)),
+              top = fairy && !fairy.hidden && bx - s.half < 410 ? fairy.getBoundingClientRect().bottom + 66 : 150,
+              by = Math.max(top, ((1 - v.y) / 2) * innerHeight);
+            s.bubble.style.transform = `translate(${bx}px, ${by}px) translate(-50%, -100%)`;
+          }
         }
       }
     },

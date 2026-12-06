@@ -22,7 +22,47 @@ let game = null, // 장 화면이 시작되면 서버 메시지를 거기로 넘
   queue = [], // 장 화면을 불러오는 동안 온 메시지
   loading = false,
   roster = null,
-  chosen = -1;
+  chosen = -1,
+  fullChip = null;
+
+const isFullscreen = () => Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+function fullscreenMethod() {
+  if (document.fullscreenEnabled === false) return;
+  const root = document.documentElement;
+  if (typeof root.requestFullscreen === "function") return root.requestFullscreen;
+  if (document.webkitFullscreenEnabled !== false && typeof root.webkitRequestFullscreen === "function") return root.webkitRequestFullscreen;
+}
+async function requestFullscreen() {
+  try {
+    if (isFullscreen()) return;
+    const root = document.documentElement, request = fullscreenMethod();
+    if (!request) return;
+    if (request === root.requestFullscreen) await request.call(root, { navigationUI: "hide" });
+    else await request.call(root);
+  } catch {
+    // 전체 화면이 거절되어도 입장은 계속한다.
+  }
+}
+function askBeforeLeaving(e) {
+  e.preventDefault();
+  e.returnValue = "";
+}
+function syncFullChip() {
+  fullChip.hidden = isFullscreen();
+}
+function addFullChip() {
+  if (!(document.fullscreenEnabled || document.webkitFullscreenEnabled) || !fullscreenMethod()) return;
+  fullChip = document.createElement("button");
+  fullChip.type = "button";
+  fullChip.className = "fullChip";
+  fullChip.textContent = "화면 크게 보기";
+  fullChip.addEventListener("pointerdown", (e) => e.stopPropagation());
+  fullChip.addEventListener("click", requestFullscreen);
+  syncFullChip();
+  document.body.append(fullChip);
+  document.addEventListener("fullscreenchange", syncFullChip);
+  document.addEventListener("webkitfullscreenchange", syncFullChip);
+}
 
 const seat = () => {
   try {
@@ -41,7 +81,13 @@ function show(step, error = "") {
 }
 // forget: 수업이 끝났을 때만 재접속 표를 지운다(다른 탭에 자리를 넘긴 창은 지우지 않는다. 그 탭이 쓰고 있다)
 function ended(text, forget = true) {
+  loading = false;
   game = null;
+  window.removeEventListener("beforeunload", askBeforeLeaving);
+  document.removeEventListener("fullscreenchange", syncFullChip);
+  document.removeEventListener("webkitfullscreenchange", syncFullChip);
+  fullChip?.remove();
+  fullChip = null;
   net.close();
   if (forget) localStorage.removeItem(SEAT);
   document.body.innerHTML = "";
@@ -105,12 +151,13 @@ function entryMessage(m) {
 // ── 방 번호 ──
 const codeIn = $(".codeIn");
 codeIn.addEventListener("input", () => (codeIn.value = codeIn.value.replace(/\D/g, "").slice(0, 4)));
-const go = () => {
-  if (codeIn.value.length !== 4) return show("code", "숫자 네 자리를 넣어요.");
+const go = (tryFullscreen = false) => {
+  if (!/^\d{4}$/.test(codeIn.value)) return show("code", "숫자 네 자리를 넣어요.");
+  if (tryFullscreen) requestFullscreen();
   $("[data-step=names] .error").textContent = "";
   net.send({ t: "join", code: codeIn.value });
 };
-$(".go").addEventListener("click", go);
+$(".go").addEventListener("click", () => go(true));
 codeIn.addEventListener("keydown", (e) => e.key === "Enter" && go());
 
 // ── 꾸미기(목도리 색, 모자, 표정, 소품). 처음 값은 무작위 ──
@@ -154,6 +201,7 @@ function showLook() {
   preview.set(look);
 }
 $(".done").addEventListener("click", () => {
+  requestFullscreen();
   show("wait");
   net.send({ t: "pick", id: chosen, look });
 });
@@ -192,19 +240,24 @@ function lookPreview(canvas) {
 
 // ── 장 화면으로 ── 불러오는 동안 온 메시지(스냅숏 등)는 모아 두었다가 넘긴다.
 async function enter(w) {
-  localStorage.setItem(SEAT, JSON.stringify({ code: w.code, token: w.token }));
-  show("wait");
-  preview?.dispose();
-  preview = null;
   loading = true;
+  window.addEventListener("beforeunload", askBeforeLeaving);
   try {
-    game = await start({ online: { net, welcome: w } });
+    localStorage.setItem(SEAT, JSON.stringify({ code: w.code, token: w.token }));
+    show("wait");
+    preview?.dispose();
+    preview = null;
+    const started = await start({ online: { net, welcome: w } });
+    if (!loading) return started.dispose();
+    game = started;
   } catch (e) {
+    if (!loading) return;
     console.error(e);
     return ended("화면을 불러오지 못했어요. 새로고침해 주세요.", false);
   }
   loading = false;
   entry.hidden = true;
+  addFullChip();
   for (let m of queue) m instanceof ArrayBuffer ? game.binary(m) : game.message(m);
   queue = [];
 }

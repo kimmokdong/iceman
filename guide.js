@@ -3,6 +3,7 @@
 // 95%: 남은 물체 위에 옅은 빛기둥(30초, 자동 채움까지). 자동 채움: 「마지막 색은 제가 도울게요!」. 화살표 방향은 학생마다 자기 화면에서 센다.
 // shortcut: 진행 띠 조각 테두리 빛남·HUD 별 반짝임은 빠졌다. 진행 표시를 띠로 정하면(UI 4-2, 9장 비교) 그때 붙인다.
 import * as T from "three";
+import { L } from "./lines.js"; // 게임 속 글은 대사.md에서 읽는다
 
 const SAY_EVERY = 20, // 같은 안내를 다시 말하는 간격(초, hud GAP guide와 같다)
   PILLAR_ON = 30; // 빛기둥 켜짐·꺼짐 각각(초). 자동 채움(flow.js AUTO_WAIT)까지 내내 켜져 있다
@@ -21,7 +22,8 @@ export function guideFx({ scene, camera, hud, things, zones, finale }) {
   let step = 0,
     sayT = 0,
     pillarT = 0,
-    pillars = [];
+    pillars = [],
+    enabled = true;
   const arrow = document.createElement("div");
   arrow.className = "edgeArrow";
   arrow.hidden = true;
@@ -47,10 +49,10 @@ export function guideFx({ scene, camera, hud, things, zones, finale }) {
   }
   function speak(g) {
     if (!g) return;
-    if (g.zone < 0) return hud.say("모두 가운데 큰 나무로 모여 주세요!", { kind: "goal", face: "cheer", secs: 4 });
+    if (g.zone < 0) return hud.say(L("G-1", "모두 가운데 큰 나무로 모여 주세요!"), { kind: "goal", face: "cheer", secs: 4 });
     let name = zones[g.zone];
     if (typeof name !== "string") return;
-    hud.say(name === "큰 나무" ? "가운데 빈터에 아직 색이 없어요!" : `${name}에 아직 색이 없어요!`, { kind: "guide", face: "surprise" });
+    hud.say(name === "큰 나무" ? L("G-2", "가운데 빈터에 아직 색이 없어요!") : L("G-3", "{곳}에 아직 색이 없어요!", { 곳: name }), { kind: "guide", face: "surprise" });
   }
   function buildPillars() {
     for (let p of pillars) p.m.removeFromParent();
@@ -67,8 +69,16 @@ export function guideFx({ scene, camera, hud, things, zones, finale }) {
   }
 
   return {
+    disable() {
+      enabled = false;
+      hud.quiet("guide");
+      arrow.hidden = true;
+      for (let p of pillars) p.m.removeFromParent();
+      pillars = [];
+    },
     // 흐름 사건 {t: guide|finale|auto|clear}
     event(e) {
+      if (!enabled) return;
       if (e.t === "guide") {
         step = Math.max(step, e.step);
         if (e.step >= 95) buildPillars();
@@ -77,7 +87,7 @@ export function guideFx({ scene, camera, hud, things, zones, finale }) {
         step = Math.max(step, 90);
         hud.goal("가운데 큰 나무로 모여요");
         sayT = SAY_EVERY;
-      } else if (e.t === "auto") hud.say("마지막 색은 제가 도울게요!", { kind: "goal", face: "cheer", secs: 3.5 });
+      } else if (e.t === "auto") hud.say(L("G-4", "마지막 색은 제가 도울게요!"), { kind: "goal", face: "cheer", secs: 3.5 });
       else if (e.t === "clear") {
         step = 100;
         arrow.hidden = true;
@@ -87,6 +97,7 @@ export function guideFx({ scene, camera, hud, things, zones, finale }) {
     },
     // 늦게 들어왔을 때: 서버 단계로 맞춘다(말은 하지 않는다)
     set(s) {
+      if (!enabled) return;
       step = s;
       if (s >= 90 && s < 100 && tree && !tree.done) hud.goal("가운데 큰 나무로 모여요");
       if (s >= 95 && s < 100) buildPillars();
@@ -94,7 +105,7 @@ export function guideFx({ scene, camera, hud, things, zones, finale }) {
     step: () => step,
     // me: 내 눈사람 자리(가리킬 곳에 다 왔으면 화살표를 숨긴다)
     update(dt, active, me) {
-      if (step < 80 || step === 100) return void (arrow.hidden = true);
+      if (!enabled || step < 80 || step === 100) return void (arrow.hidden = true);
       let g = target();
       if (active && (sayT += dt) >= SAY_EVERY) (sayT = 0), speak(g);
       // 화면 가장자리 화살표: 가리킬 곳이 화면 안이면 숨긴다

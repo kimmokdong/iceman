@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <link rel="icon" href="data:," />
+    <title>컷신 모아 보기</title>
+    <link rel="stylesheet" href="./style.css" />
+    <link rel="stylesheet" href="./cuts.css" />
+  </head>
+  <body class="cuts-viewer">
+    <main id="cut-list" class="cuts-paper">
+      <p class="cuts-book-title">우리가 되찾은 크리스마스</p>
+      <h1>컷신 모아 보기</h1>
+      <ol id="cut-entries"></ol>
+      <button type="button" class="cuts-gold" id="cut-marathon">이어서 모두 보기</button>
+    </main>
+
+    <section id="cut-player" aria-label="컷신 재생" hidden>
+      <div id="cut-stage"></div>
+      <div id="cut-controls" role="group" aria-label="재생 조작" hidden>
+        <span class="cuts-chip" id="cut-time" aria-label="재생 시간"></span>
+        <div class="cuts-actions">
+          <button type="button" class="cuts-gold" data-action="list" aria-keyshortcuts="Escape">목록</button>
+          <button type="button" class="cuts-gold" data-action="replay" aria-keyshortcuts="R">다시 보기</button>
+          <button type="button" class="cuts-gold" data-action="next" aria-keyshortcuts="N">다음</button>
+        </div>
+      </div>
+      <div id="cut-veil" class="cuts-veil">
+        <div class="cuts-paper cuts-dialog">
+          <h2 id="cut-message" aria-live="polite" tabindex="-1">불러오는 중…</h2>
+          <div class="cuts-actions" id="cut-result" hidden>
+            <button type="button" class="cuts-gold" data-action="replay">다시 보기</button>
+            <button type="button" class="cuts-gold" data-action="next">다음</button>
+            <button type="button" class="cuts-gold" data-action="list">목록</button>
+          </div>
+        </div>
+      </div>
+    </section>
+    <script type="module" src="./cuts.js"></script>
+  </body>
+</html>

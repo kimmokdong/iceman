@@ -420,10 +420,30 @@ export function paintCore({ min, cells, occ, floorY = () => 0, things: list = []
     },
     // 세 원이 겹쳐도 각 표면 칸은 한 번만 줄인다. 높이와 표면 연결 여부는 상관없다.
     drainRain(spots, radius) {
-      const cells = [], at = [0, 0, 0], r2 = radius * radius;
-      for (const n of surfaceList()) {
-        const [x, , z] = centre(n, at);
-        if (spots.some(([cx, cz]) => (x - cx) ** 2 + (z - cz) ** 2 <= r2)) cells.push(n);
+      // 표면 칸 전체(13만~22만)를 칸마다 배열을 만들며 훑지 않도록, 원들이 걸치는 z 단면만 본다.
+      // 칸 차례(번호 오름차순)와 거리 셈은 그대로라 고른 칸과 결과가 전과 같다.
+      const cells = [], r2 = radius * radius, surf = surfaceList(), slab = NX * NY;
+      let kLo = NZ, kHi = -1;
+      for (const [, cz] of spots) {
+        kLo = Math.min(kLo, Math.floor((cz - radius - MZ) / CELL) - 1);
+        kHi = Math.max(kHi, Math.floor((cz + radius - MZ) / CELL) + 1);
+      }
+      const from = Math.max(0, kLo) * slab, to = (Math.min(NZ - 1, kHi) + 1) * slab;
+      let lo = 0, hi = surf.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (surf[mid] < from) lo = mid + 1;
+        else hi = mid;
+      }
+      for (let q = lo; q < surf.length && surf[q] < to; q++) {
+        const n = surf[q],
+          x = MX + ((n % NX) + 0.5) * CELL,
+          z = MZ + (((n / slab) | 0) + 0.5) * CELL;
+        for (let s = 0; s < spots.length; s++)
+          if ((x - spots[s][0]) ** 2 + (z - spots[s][1]) ** 2 <= r2) {
+            cells.push(n);
+            break;
+          }
       }
       const near = settle(cells), hit = new Set(cells);
       for (const n of cells) dry(n, Math.ceil(value[n] / 2));

@@ -9,6 +9,7 @@
 // --to 5: 축제에서 가까운 친구에게 눈덩이를 던지고(0.6~1.4초마다) 감정을 가끔 쓴다. 선생님 봇이 5분을 정했다가 --hold초(기본 20) 뒤 「엔딩」.
 // --to 6: 「엔딩」 뒤 엔딩 컷신(PRD 16장)이 끝나 표지(phase ended)에 닿을 때까지 기다린다. 모두 같은 컷신 시각을 받았는지,
 //   단체사진 자리(서버가 명단 순서로 반원 3줄, 서로 겹치지 않음, ceremony.js photoSeat와 같은 자리)를 보고한다.
+// --only N: N장만 잰다(1~3). 프롤로그와 앞 장은 건너뛴다. 장 길이를 맞출 때 쓴다: node tools/bots.mjs --per 24 --human --only 2 --secs 900
 // --spare N: 봇이 안 쓰는 명단 자리 N개(브라우저가 같은 방에 들어와 보기, 명단은 30명까지라 --per 29 --spare 1). 방 번호는 stderr에 쓴다.
 // 봇 0이 들은 칠하기·빼앗기·완성/되돌림 사건을 Node에서 다시 칠해 서버 격자와 해시를 비교한다.
 import { readFileSync } from "node:fs";
@@ -38,7 +39,9 @@ const ROOMS = +arg("rooms", 1),
   LATE = process.argv.includes("--late"), // 첫 잉크 비 직후 빈 자리에 입장해 격자를 비교한다
   JOIN = arg("join", null), // 이미 연 방에 들어가기(선생님·시작은 부른 쪽이 한다): --join 방번호 --offset 첫 자리
   OFFSET = +arg("offset", 0),
-  TO = +arg("to", 1), // 몇 장까지 할지
+  STAY = process.argv.includes("--stay"), // --join과 함께(트레일러 촬영): 부른 쪽이 장을 넘기면 다음 장도 하고, 3장 뒤에도 방에 남는다
+  ONLY = +arg("only", 0), // 그 장만 잰다(장 길이 맞추기): 프롤로그를 넘기고 앞 장은 선생님 「남은 곳 채우기」로 지나간다. 앞 장은 해시를 비교하지 않아 ok는 false다
+  TO = Math.max(+arg("to", 1), ONLY), // 몇 장까지 할지
   CALM = process.argv.includes("--calm"), // 몬스터를 쏘지 않는다(빼앗기·되돌림 시험)
   SPARE = +arg("spare", 0),
   HOLD = +arg("hold", 20);
@@ -269,6 +272,10 @@ async function runRoom(r) {
   }
   while (out.joined < PER) await sleep(50);
   if (teacher) json(teacher, { t: "start" });
+  if (teacher && ONLY) {
+    while (phase !== "cut") await sleep(100);
+    json(teacher, { t: "skip" });
+  }
   // 프롤로그 동안은 걷지도 쏘지도 않는다(서버도 받지 않는다). 끝나면 1장 플레이.
   const until = Date.now() + (CUTS.prologue.dur + 15) * 1000;
   while ((teacher && phase === "wait") || phase === "cut") {
@@ -284,6 +291,17 @@ async function runRoom(r) {
 
   // 10Hz: 목표 물체 쪽 길 위로 걸어가 25m 안이면 0.2초마다 쏜다. 물감이 없으면 가까운 방울로.
   for (;;) {
+  if (teacher && C.n < ONLY) {
+    // 앞 장: 채우고, 장 끝 컷신을 넘겨 다음 장으로
+    let n = C.n;
+    json(teacher, { t: "fill" });
+    for (let k = 0; k < 600 && !flow.clear; k++) await sleep(100);
+    for (let k = 0; k < 60 && C.n === n; k++) json(teacher, { t: "skip" }), await sleep(1000);
+    if (C.n === n) throw new Error("다음 장으로 넘어가지 않았다");
+    while (phase !== "play") await sleep(100);
+    began = Date.now();
+    continue;
+  }
   const dt = 0.1,
     end = Date.now() + (SECS || (PER <= 8 ? 300 : C.n === 3 ? 180 : 60)) * 1000;
   let tickN = 0;
@@ -304,6 +322,9 @@ async function runRoom(r) {
         if (needed.length) left = needed;
         let pick = () => left[Math.floor(Math.random() * left.length)] ?? mine[0];
         if (HUMAN) {
+          // 사람은 눈에 보이는 가까운 것부터 칠한다: 30m 안에 남은 것이 있으면 그 가운데서 고른다(지도가 커져도 같은 잣대)
+          let seen = left.filter((t) => Math.hypot(t.x - b.x, t.z - b.z) < 30);
+          if (seen.length) left = seen;
           let c = [pick(), pick(), pick()].sort((p, q) => Math.hypot(p.x - b.x, p.z - b.z) - Math.hypot(q.x - b.x, q.z - b.z));
           b.target = c[0];
           b.cool = 1.5 + Math.random() * 1.5; // 둘러보기
@@ -420,6 +441,11 @@ async function runRoom(r) {
       out.botSecs = (out.botSecs ?? 0) + bots.length;
     }
     await sleep(dt * 1000);
+  }
+  if (!teacher && STAY) {
+    let n = C.n;
+    while (C.n === n) await sleep(200); // 다음 장 welcome을 기다린다(3장 뒤에는 꺼질 때까지 남는다)
+    continue;
   }
   if (!teacher) break;
   await check();

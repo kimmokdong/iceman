@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <title>트레일러 글자 층</title>
+    <!-- 트레일러 위에 얹는 글자(자막·선생님용 안내·제목). 게임과 같은 그림 자산과 글씨체를 쓴다.
+         tools/trailer-build.mjs가 ?show=이름 으로 하나씩 열어 투명 PNG로 찍는다. -->
+    <link rel="stylesheet" href="/style.css" />
+    <style>
+      html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: transparent !important; }
+      body::before, body::after { display: none !important; }
+      body > * { display: none; }
+      body > .on { display: flex; }
+      /* 자막: 게임 컷신 자막과 같은 종이 띠 */
+      .cap { position: absolute; left: 0; right: 0; bottom: 34px; width: fit-content; max-width: 1500px; margin: 0 auto; box-sizing: border-box;
+        border-style: solid; border-width: 14px 56px; border-image: url("/assets/ui/talk/caption.png") 40 150 fill stretch;
+        color: #3b3145; font: 700 36px/1.5 var(--story); text-align: center; white-space: pre-line; word-break: keep-all; }
+      /* 선생님용 안내: 게임 목표 표와 같은 이름표 */
+      .tag { position: absolute; left: 40px; top: 40px; height: 92px; box-sizing: border-box; align-items: center;
+        border-style: solid; border-width: 0 36px 0 64px; border-image: url("/assets/ui/talk/tag-goal.png") 0 100 0 180 fill stretch;
+        color: #3b3145; font: 700 34px var(--story); white-space: nowrap; padding: 0 8px 4px; }
+      /* 제목: 위쪽에 두어 가운데 트리를 가리지 않는다. 안내 알약은 자막 띠 바로 위 */
+      .title { position: absolute; inset: 0; flex-direction: column; align-items: center; padding-top: 70px; box-sizing: border-box; }
+      .title h1 { margin: 0; height: 176px; box-sizing: border-box; display: flex; align-items: center;
+        border-style: solid; border-width: 0 104px; border-image: url("/assets/ui/home/plaque.png") 0 180 fill stretch;
+        color: #3b3145; font: 700 80px var(--story); letter-spacing: 1px; white-space: nowrap; padding: 0 20px 8px; }
+      .title p { margin: 10px 0 0; height: 74px; box-sizing: border-box; display: flex; align-items: center;
+        border-style: solid; border-width: 0 36px; border-image: url("/assets/ui/talk/chip.png") 0 115 fill stretch;
+        color: #3b3145; font: 700 36px var(--story); white-space: nowrap; padding: 0 10px 3px; }
+      .title ul { position: absolute; left: 0; right: 0; bottom: 196px; display: flex; justify-content: center; gap: 18px; margin: 0; padding: 0; list-style: none; }
+      .title li { height: 62px; box-sizing: border-box; display: flex; align-items: center;
+        border-style: solid; border-width: 0 30px; border-image: url("/assets/ui/talk/chip.png") 0 115 fill stretch;
+        color: #3b3145; font: 400 30px var(--talk); white-space: nowrap; padding: 0 6px 2px; }
+    </style>
+  </head>
+  <body>
+    <div class="tag" data-id="tag5">한 반 30명이 한 세계에서 함께</div>
+    <div class="tag" data-id="tag6">숲 · 마을 · 왕궁, 세 장의 이야기</div>
+    <div class="tag" data-id="tag7">모두가 함께 맞서는 마지막 싸움</div>
+    <div class="title" data-id="title">
+      <h1>우리가 되찾은 크리스마스</h1>
+      <p>우리 반이 함께 완성하는 동화</p>
+      <ul><li>크롬북 · 태블릿 · PC</li><li>설치 없이 링크와 QR로</li><li>한 반 30명까지 함께</li></ul>
+    </div>
+    <script>
+      // ?show=tag5 처럼 하나만 보인다. ?cap=글 이면 자막 한 줄을 만든다(줄바꿈은 \n).
+      const q = new URLSearchParams(location.search);
+      if (q.has("cap")) {
+        const d = document.createElement("div");
+        d.className = "cap on";
+        d.textContent = q.get("cap");
+        document.body.append(d);
+      }
+      document.querySelector(`[data-id="${q.get("show")}"]`)?.classList.add("on");
+    </script>
+  </body>
+</html>

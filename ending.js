@@ -8,13 +8,14 @@ import { END, PAGE_PIC, PHOTO_CAMERA } from "./cutscenes.js";
 import { buildDesk } from "./prologue.js";
 import { paintFairy } from "./fairy.js";
 import { pages } from "./transition.js";
+import { L } from "./lines.js"; // 게임 속 글은 대사.md에서 읽는다
 
 const clamp = (u) => Math.max(0, Math.min(1, u)),
   ramp = (t, a, b) => {
     const u = clamp((t - a) / (b - a));
     return u * u * (3 - 2 * u);
   },
-  TITLES = ["겨울 숲", "시간이 멈춘 마을", "잉크에 잠긴 왕궁", "다시 빛난 트리", "신나는 축제"],
+  TITLES = [L("K-1", "겨울 숲"), L("K-2", "시간이 멈춘 마을"), L("K-3", "잉크에 잠긴 왕궁"), L("K-4", "다시 빛난 트리"), L("K-5", "신나는 축제")],
   // 그 쪽을 찍지 못한 화면(늦게 들어옴·새로고침)의 대신 그림: 1~3장 원화 띠, 점등식·축제는 마을 삽화
   SPARE = ["/assets/ui/strip-1-color.png", "/assets/ui/strip-2-color.png", "/assets/ui/strip-3-color.png", "/assets/village-illustration.webp", "/assets/village-illustration.webp"],
   PW = 512, // 쪽 그림 판(1.22 × 1.6m)
@@ -57,6 +58,7 @@ export function endingScene({ scene, camera, canvas, render, figures, cls, onSki
     book = desk.bookRoot;
   book.rotation.y = 0;
   desk.pop.visible = false;
+  desk.print.visible = false;
   desk.hinge.rotation.z = Math.PI;
   const plane = new T.PlaneGeometry(1.22, 1.6).rotateX(-Math.PI / 2),
     under = new T.PlaneGeometry(1.22, 1.6).rotateX(Math.PI / 2),
@@ -77,7 +79,7 @@ export function endingScene({ scene, camera, canvas, render, figures, cls, onSki
     return { ...p, pivot };
   });
   // 마지막 쪽(단체사진): 종이 묶음 바로 위
-  const last = page(() => `${cls()} 단체사진`),
+  const last = page(() => L("K-7", "{학급} 단체사진", { 학급: cls() })),
     lastMesh = new T.Mesh(plane, new T.MeshBasicMaterial({ map: last.tex }));
   lastMesh.position.set(PAGE_PIC.x, PAGE_PIC.y - book.position.y, 0);
   book.add(lastMesh);
@@ -85,12 +87,12 @@ export function endingScene({ scene, camera, canvas, render, figures, cls, onSki
   const title = label(1.12, 0.34, (c, w, h) => {
       c.fillStyle = "#7a2338";
       c.font = "800 78px 'Malgun Gothic', sans-serif";
-      c.fillText("우리가 되찾은 크리스마스", w / 2, h / 2 + 4, w - 60);
+      c.fillText(L("K-6", "우리가 되찾은 크리스마스"), w / 2, h / 2 + 4, w - 60);
     }),
     credit = label(1.12, 0.38, (c, w, h) => {
       c.fillStyle = "#6d5a63";
       c.font = "700 44px 'Malgun Gothic', sans-serif";
-      c.fillText("이야기를 완성한 사람들", w / 2, h * 0.3, w - 60);
+      c.fillText(L("K-8", "이야기를 완성한 사람들"), w / 2, h * 0.3, w - 60);
       c.fillStyle = "#7a2338";
       c.font = "800 92px 'Malgun Gothic', sans-serif";
       c.fillText(cls(), w / 2, h * 0.68, w - 60);
@@ -202,11 +204,11 @@ export function endingScene({ scene, camera, canvas, render, figures, cls, onSki
     x.textAlign = "center";
     x.fillStyle = "#7a2338";
     x.font = "800 52px 'Malgun Gothic', sans-serif";
-    x.fillText("우리가 되찾은 크리스마스", w / 2, 78);
+    x.fillText(L("K-6", "우리가 되찾은 크리스마스"), w / 2, 78);
     x.fillStyle = "#6d5a63";
     x.font = "700 28px 'Malgun Gothic', sans-serif";
-    x.fillText(`이야기를 완성한 사람들: ${cls()}`, w / 2, 124);
-    [...TITLES, `${cls()} 단체사진`].forEach((t, k) => {
+    x.fillText(`${L("K-8", "이야기를 완성한 사람들")}: ${cls()}`, w / 2, 124);
+    [...TITLES, L("K-7", "{학급} 단체사진", { 학급: cls() })].forEach((t, k) => {
       const box = { x: 60 + (k % 3) * 500, y: 170 + Math.floor(k / 3) * 440, w: 480, h: 270 };
       x.fillStyle = "#e9e0cf";
       x.fillRect(box.x, box.y, box.w, box.h);

@@ -86,7 +86,7 @@ const clean = (s) =>
 // ── 연결 ──
 function onConnection(ws, req) {
   const ip = clientIp(req),
-    me = { room: null, seat: null, teacher: false, count: 0, second: 0 };
+    me = { room: null, seat: null, teacher: false, watch: false, count: 0, second: 0 };
   ws.binaryType = "arraybuffer";
   ws.on("message", (data, isBinary) => {
     // 빈도 상한: 초당 60개 넘게 보내면 그 초의 나머지는 버린다(위치 10 + 발사 5 + 여유)
@@ -120,10 +120,11 @@ function onConnection(ws, req) {
   // 다른 방·자리로 옮기기 전에 지금 방에서 뗀다(소켓 하나가 방 하나, 자리 하나만 잡는다)
   const leave = () => {
     me.room?.detach(ws);
-    Object.assign(me, { room: null, seat: null, teacher: false });
+    Object.assign(me, { room: null, seat: null, teacher: false, watch: false });
   };
 
   function handle(m) {
+    if (me.watch && m.t !== "ping" && m.t !== "watch" && m.t !== "resync") return;
     switch (m.t) {
       case "ping":
         return send({ t: "pong", c: m.c, s: Date.now() });
@@ -159,6 +160,14 @@ function onConnection(ws, req) {
         me.room = room;
         me.teacher = true;
         return room.attachTeacher(ws);
+      }
+      case "watch": {
+        let room = typeof m.code === "string" && rooms.get(m.code);
+        if (!room || m.token !== room.teacherToken) return send({ t: "error", why: "nocode" });
+        leave();
+        me.room = room;
+        me.watch = true;
+        return room.attachWatcher(ws);
       }
       case "lock":
       case "start":
@@ -198,13 +207,14 @@ function onConnection(ws, req) {
       case "snow":
         return me.seat && me.room.snow(me.seat, m.no, m.ray);
       case "resync":
-        return me.seat && me.room.sendSnapshot(me.seat, true);
+        if (me.seat) return me.room.sendSnapshot(me.seat, true);
+        if (me.room?.watcher?.ws === ws) return me.room.sendSnapshot(me.room.watcher, true);
     }
   }
 }
 
 // ── 정적 파일(배포 때 dist/) ──
-const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".svg": "image/svg+xml", ".bin": "application/octet-stream", ".glb": "model/gltf-binary", ".woff2": "font/woff2" };
+const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".svg": "image/svg+xml", ".bin": "application/octet-stream", ".glb": "model/gltf-binary", ".woff2": "font/woff2", ".mp3": "audio/mpeg" };
 const server = http.createServer((req, res) => {
   let path;
   try {
@@ -215,11 +225,24 @@ const server = http.createServer((req, res) => {
   }
   if (path === "/health") return res.end("ok");
   let file = normalize(join(DIST, path === "/" ? "index.html" : path));
-  if (!file.startsWith(DIST + sep) || !existsSync(file) || !statSync(file).isFile()) {
+  let stat = file.startsWith(DIST + sep) && existsSync(file) ? statSync(file) : null;
+  if (!stat?.isFile()) {
     res.writeHead(404);
     return res.end();
   }
-  res.writeHead(200, { "content-type": TYPES[extname(file)] ?? "application/octet-stream" });
+  // 캐시: 이름에 해시가 든 묶음(js·css)은 바뀌지 않으니 오래 둔다. 나머지(html, 집 모델, 구운 격자, 그림)는
+  // 받을 때마다 꼬리표(크기-고친 시각)만 물어보고 같으면 다시 보내지 않는다. 30명이 장마다 같은 파일을 통째로 다시 받지 않게.
+  const etag = `"${stat.size.toString(36)}-${Math.round(stat.mtimeMs).toString(36)}"`,
+    head = {
+      "content-type": TYPES[extname(file)] ?? "application/octet-stream",
+      "cache-control": /-[\w-]{8}\.(js|css)$/.test(file) ? "public, max-age=31536000, immutable" : "no-cache",
+      etag,
+    };
+  if (req.headers["if-none-match"] === etag) {
+    res.writeHead(304, head);
+    return res.end();
+  }
+  res.writeHead(200, { ...head, "content-length": stat.size });
   createReadStream(file)
     .on("error", () => res.destroy())
     .pipe(res);

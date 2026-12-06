@@ -8,6 +8,7 @@ const smooth = (u) => u * u * (3 - 2 * u);
 
 export function chapterTransition({ renderer, render, game, player, room, chapter, onEnd }) {
   let wash = null, // 지평선 물결이 시작된 뒤 지난 초
+    rest = null, // 마무리 물결 {since: 지난 초, reach: 닿을 거리}
     book = null;
   const hud = game.hud;
 
@@ -18,6 +19,12 @@ export function chapterTransition({ renderer, render, game, player, room, chapte
     book.append(el);
     return el;
   }
+  // 마무리 물결이 지나간 곳은 물체로 세지 않는 표면까지 색을 되찾는다(3초, 그 뒤로는 격자 안 전부)
+  const spread = () => {
+    const u = Math.min(1, rest.since / 3);
+    uni.restWave.value = u < 1 ? (rest.reach + 6) * (1 - (1 - u) ** 3) : 1e4;
+    if (u >= 1) rest = null;
+  };
   const handlers = {
     begin() {
       game.release(); // 붓을 든 채면 마우스 잠금을 푼다
@@ -28,7 +35,8 @@ export function chapterTransition({ renderer, render, game, player, room, chapte
     // 남은 색이 큰 나무에서 파동처럼 퍼진다(3초). 혼자 할 때는 남은 물체를 여기서 채운다(방에서는 서버가 이미 채웠다).
     bloomWave(e, since) {
       game.fillRest();
-      if (since < 3) game.bloomWave();
+      rest = { since: Math.min(since, 9), reach: game.bloomWave(since < 3) };
+      spread();
     },
     horizonWash(e, since) {
       wash = since;
@@ -80,6 +88,7 @@ export function chapterTransition({ renderer, render, game, player, room, chapte
     handlers,
     // 프레임마다: 지평선 물결(4초 동안 격자 밖 먼 배경·하늘이 물든다)
     update(dt) {
+      if (rest) (rest.since += dt), spread();
       if (wash === null) return;
       wash += dt;
       uni.farFill.value = smooth(Math.min(1, wash / 4));

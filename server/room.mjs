@@ -17,7 +17,7 @@ const MAPS = { 1: map1, 2: map2, 3: map3 }; // 장 번호 → 지도 모양(걸�
 const PALACE_WAVE_MS = CUTS.ch3end.events.find((e) => e.name === "bloomWave").at * 1000;
 
 const L = P.LIMITS,
-  MAX_DROPS = 45,
+  MAX_DROPS = 90, // 지도가 넓어져 늘렸다(paintgame.js와 같은 값)
   RESPAWN = 6, // 주운 방울이 다른 곳에 다시 생기기까지(초)
   STARVE = 10, // 물감 3 아래로 이만큼(초) 지나면 6을 준다
   SPEED = 6.5, // 걷기 3, 달리기 5, 터치 4 + 지연 여유(m/s)
@@ -40,6 +40,7 @@ export class Room {
     this.seed = randomInt(1, 2 ** 31);
     this.teacherToken = randomBytes(16).toString("hex");
     this.teacher = null;
+    this.watcher = null;
     this.locked = false;
     this.phase = "wait"; // wait → play/cut/boss → return → lighting → festival → ending(엔딩 컷신) → ended(표지에서 멈춤)
     this.cut = null; // 지금 컷신 {id, at(서버 ms)}
@@ -48,7 +49,7 @@ export class Room {
     this.paused = false;
     this.seats = names.map((name, id) => ({ id, name, token: null, look: null, ws: null, x: 0, z: 0, yaw: Math.PI, pitch: 0, act: 0, ammo: L.start, lastNo: 0, credit: BURST, creditAt: 0, starve: 0 }));
     this.bakes = bakes; // 장 번호 → 구운 표면 격자
-    this.drops = Array.from({ length: MAX_DROPS + P.BONUS }, (_, i) => ({ x: 0, z: 0, on: false, wait: 0, bonus: i >= MAX_DROPS }));
+    this.drops = Array.from({ length: MAX_DROPS + P.BONUS + P.SPIRIT_SLOTS }, (_, i) => ({ x: 0, z: 0, on: false, wait: 0, bonus: i >= MAX_DROPS }));
     this.setChapter(1);
     this.onEmpty = onEmpty;
     this.emptyTimer = null;
@@ -66,6 +67,8 @@ export class Room {
     this.map = map;
     this.core = paintCore({ min: bake.min, cells: bake.cells, occ: bake.occ, things: bake.things, backdrop: bake.backdrop, zones: bake.zones });
     this.obstacles = bake.obstacles ?? [];
+    // 정령(구운 파일의 자리)과 짝이 되는 물체 번호. 색을 되찾으면 한 번씩 물감을 뿌린다
+    this.spirits = (bake.spirits ?? []).slice(0, P.SPIRIT.max).map(([x, z, r]) => ({ x, z, r, thing: this.core.things.findIndex((t) => Math.abs(t.x - x) < 0.01 && Math.abs(t.z - z) < 0.01), given: false }));
     let tree = map.TREE ? this.core.things.findIndex((t) => Math.hypot(t.x - map.TREE[0], t.z - map.TREE[1]) < 0.5) : -1;
     this.flow = chapterFlow({ core: this.core, finale: tree >= 0 ? tree : null, finishOnPaint: !map.SEALS });
     this.seals = map.SEALS?.map(() => false);
@@ -77,7 +80,7 @@ export class Room {
     this.combos = []; // 최근 터진 자리(쉬는 시간)
     for (let d of this.drops) Object.assign(d, { on: false, wait: 0 });
     this.puddles = (map.PUDDLES ?? []).map(([x, z]) => ({ x, z, hp: PUDDLE_HP, wait: 0 }));
-    this.mobs = map.HOLES ? mobSim({ core: this.core, holes: map.HOLES, inside: map.inside, obstacles: this.obstacles }) : null;
+    this.mobs = map.HOLES ? mobSim({ core: this.core, holes: map.HOLES, inside: map.inside, obstacles: this.obstacles, settleOnClose: n === 2 }) : null;
     this.mobsShown = false;
     this.dropsDirty = true;
   }
@@ -99,6 +102,7 @@ export class Room {
       this.phase = "return";
       this.cut = { id: "return", at: Date.now() + 500 };
       for (const s of this.online()) this.send(s.ws, this.welcome(s));
+      this.welcomeWatcher();
       this.sendTeacher(true);
       return;
     }
@@ -138,6 +142,7 @@ export class Room {
     this.phase = "play";
     for (let s of this.seats) if (s.token) this.spawnAt(s), (s.ammo = Math.max(L.start, s.ammo)), (s.starve = 0);
     for (let s of this.online()) this.send(s.ws, this.welcome(s)), this.sendSnapshot(s);
+    this.welcomeWatcher();
     this.teacherDirty = true;
     if (this.teacher) this.sendTeacher(true);
   }
@@ -157,6 +162,7 @@ export class Room {
   broadcast(msg, except) {
     let data = typeof msg === "object" && !(msg instanceof ArrayBuffer) ? JSON.stringify(msg) : msg;
     for (let s of this.seats) if (s.ws && s !== except) this.send(s.ws, data);
+    this.send(this.watcher?.ws, data);
   }
   peers = () => this.seats.filter((s) => s.token).map((s) => ({ id: s.id, name: s.name, look: s.look, online: !!s.ws }));
 
@@ -175,8 +181,21 @@ export class Room {
     this.checkEmpty();
     this.sendTeacher(true);
   }
+  attachWatcher(ws) {
+    this.flush();
+    const previous = this.watcher?.ws;
+    if (previous && previous !== ws) this.send(previous, { t: "replaced" }), previous.close();
+    this.watcher = { ws };
+    this.welcomeWatcher();
+  }
+  welcomeWatcher() {
+    if (!this.watcher) return;
+    this.send(this.watcher.ws, this.welcome());
+    this.sendSnapshot(this.watcher);
+  }
   detach(ws) {
     if (this.teacher === ws) this.teacher = null;
+    if (this.watcher?.ws === ws) this.watcher = null;
     for (let s of this.seats)
       if (s.ws === ws) {
         s.ws = null;
@@ -296,18 +315,22 @@ export class Room {
       t: "welcome",
       code: this.code,
       cls: this.cls,
-      id: seat.id,
-      name: seat.name,
-      token: seat.token,
-      look: seat.look,
+      ...(seat ? {
+        id: seat.id,
+        name: seat.name,
+        token: seat.token,
+        look: seat.look,
+        ammo: seat.ammo,
+        lastNo: seat.lastNo,
+        pos: [seat.x, seat.z],
+        yaw: seat.yaw,
+      } : {
+        players: this.online().map(({ id, x, z, yaw, act }) => ({ id, x, z, yaw, act })),
+      }),
       seed: this.seed,
       phase: this.phase,
       chapter: this.n,
       paused: this.paused,
-      ammo: seat.ammo,
-      lastNo: seat.lastNo,
-      pos: [seat.x, seat.z],
-      yaw: seat.yaw,
       peers: this.peers(),
       drops: this.dropList(),
       puddles: this.puddles.map((p) => p.hp),
@@ -328,17 +351,17 @@ export class Room {
   mobList = () => (this.mobs ? this.mobs.slots.flatMap((m, i) => (m ? [[i, Math.round(m.x * 100) / 100, Math.round(m.z * 100) / 100, m.hp]] : [])) : []);
   // 스냅숏: 표면 칸 값 + 최근 2초 발. 늦게 들어온 학생과 재접속이 같은 그림에서 시작한다(설계 9-6).
   // 거절된 발이 이미 학생 화면에 번졌을 때도 다시 보낸다(resync, 자리마다 3초에 한 번까지).
-  sendSnapshot(seat, again = false) {
+  sendSnapshot(viewer, again = false) {
     if (this.n === 4) return;
     let now = Date.now();
-    if (again && now - (seat.syncAt ?? 0) < 3000) return;
-    seat.syncAt = now;
+    if (again && now - (viewer.syncAt ?? 0) < 3000) return;
+    viewer.syncAt = now;
     this.flush(); // 아직 안 보낸 사건이 스냅숏 값과 두 번 겹치지 않게(빼앗기는 두 번 하면 그림이 달라진다)
     let packed = deflateSync(P.packSnapshot(this.core.snapshot(), this.recent.map((r) => (r.id === P.COMBO.id ? [r.cell, r.seed, now - r.t, 1] : [r.cell, r.seed, now - r.t])))),
       out = new Uint8Array(1 + packed.length);
     out[0] = P.SNAP;
     out.set(packed, 1);
-    this.send(seat.ws, out);
+    this.send(viewer.ws, out);
   }
 
   // ── 학생 메시지 ──
@@ -533,6 +556,16 @@ export class Room {
     }
     this.broadcast({ t: "puddle", i, hp: p.hp, by: seat.id });
   }
+  // 색을 되찾은 정령이 둘레에 방울 셋을 뿌린다(정령마다 한 장에 한 번)
+  spiritGift(index) {
+    let k = this.spirits.findIndex((s) => s.thing === index && !s.given);
+    if (k < 0) return;
+    let s = this.spirits[k],
+      free = (x, z) => this.map.inside(x, z) && this.obstacles.every(([ox, oz, r]) => Math.hypot(x - ox, z - oz) > r + 0.5);
+    s.given = true;
+    P.spiritDrops([s.x, s.z, s.r], free).forEach(([x, z], j) => Object.assign(this.drops[MAX_DROPS + P.BONUS + k * P.SPIRIT.drops + j], { x, z, on: true, wait: 0 }));
+    this.dropsDirty = true;
+  }
   // 웅덩이·몬스터 번호 i의 방울 두 칸을 그 자리 양옆에(지도 안으로)
   bonusDrops(i, at) {
     P.puddleDrops(at).forEach(([x, z], k) => {
@@ -686,7 +719,10 @@ export class Room {
       if (e.t) {
         this.broadcast(e);
         if (e.t === "clear") this.startCut(`ch${this.n}end`);
-      } else this.broadcast(e.type === "backdrop" ? { t: "backdrop", tier: e.tier } : { t: "thing", i: e.thing.index, done: e.type === "done" });
+      } else {
+        this.broadcast(e.type === "backdrop" ? { t: "backdrop", tier: e.tier } : { t: "thing", i: e.thing.index, done: e.type === "done" });
+        if (e.type === "done") this.spiritGift(e.thing.index);
+      }
       this.teacherDirty = true;
     }
   }
@@ -704,6 +740,7 @@ export class Room {
     this.cut = { id: "ending", at: Date.now() + 500 };
     this.seatPhoto(false);
     for (const s of this.online()) this.send(s.ws, this.welcome(s));
+    this.welcomeWatcher();
     this.sendTeacher(true);
   }
   // 들어온 학생마다 명단 순서로 반원 3줄 자리(ceremony.js photoSeat). tell이면 바뀐 자리를 알린다(fix).
@@ -758,6 +795,8 @@ export class Room {
     clearTimeout(this.emptyTimer);
     this.emptyTimer = null;
     for (let s of this.seats) s.ws?.close();
+    this.watcher?.ws.close();
+    this.watcher = null;
     this.teacher = null;
   }
 }

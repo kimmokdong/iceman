@@ -1,0 +1,433 @@
+{
+  "fps": 30,
+  "size": [
+    1920,
+    1080
+  ],
+  "length": 78,
+  "music": {
+    "file": "src/Christmas Hits Collective - Christmas Village.mp3",
+    "at": 4.5,
+    "gain": -1,
+    "fade": [
+      74.5,
+      78
+    ]
+  },
+  "narration": {
+    "file": "src/Generated Audio December 05, 2026 - 5_44PM.wav",
+    "gain": 7,
+    "lines": [
+      {
+        "src": [
+          0.05,
+          3.62
+        ],
+        "at": 0.7,
+        "text": "크리스마스 동화책을 펼쳐 볼까요?",
+        "tempo": 1.18
+      },
+      {
+        "src": [
+          4.6,
+          12.27
+        ],
+        "at": 5.0,
+        "text": "색이 가득한 별빛 왕국에서,\n정령들이 크리스마스를 준비하고 있었어요."
+      },
+      {
+        "src": [
+          12.68,
+          24.74
+        ],
+        "at": 13.3,
+        "text": "그런데 어느 밤, 작은 그림자가 왕국의 별을 가져가 버렸어요.\n색도, 웃음소리도, 모두 멈췄답니다."
+      },
+      {
+        "src": [
+          26.22,
+          31.62
+        ],
+        "at": 25.6,
+        "text": "이 넓은 세상의 색을, 혼자서는 되찾을 수 없어요."
+      },
+      {
+        "src": [
+          32.0,
+          35.02
+        ],
+        "at": 31.6,
+        "text": "하지만, 우리 반이 함께라면?"
+      },
+      {
+        "src": [
+          36.16,
+          42.74
+        ],
+        "at": 38.4,
+        "text": "숲을 깨우고, 마을의 시간을 되돌리고,\n검은 구름에 덮인 왕궁까지."
+      },
+      {
+        "src": [
+          43.83,
+          47.92
+        ],
+        "at": 49.2,
+        "text": "마지막에 기다리는 건… 커다란 잉크 정령!"
+      },
+      {
+        "src": [
+          49.3,
+          53.76
+        ],
+        "at": 59.4,
+        "text": "모두가 힘을 모으자,\n트리에 다시 불이 켜졌어요."
+      },
+      {
+        "src": [
+          54.9,
+          62.05
+        ],
+        "at": 66.6,
+        "text": "우리가 되찾은 크리스마스.\n이야기의 끝은, 우리 반이 함께 완성합니다."
+      }
+    ]
+  },
+  "cuts": [
+    {
+      "id": "1 동화책",
+      "clip": "prologue",
+      "from": 4.4,
+      "to": 8.9,
+      "fadeIn": 0.6
+    },
+    {
+      "id": "2 별빛 왕국",
+      "clip": "prologue",
+      "from": 9.9,
+      "to": 18.62
+    },
+    {
+      "id": "3 그림자와 색 빠짐",
+      "clip": "prologue",
+      "from": 23.3,
+      "to": 35.3
+    },
+    {
+      "id": "4 회색 숲의 눈사람 + 5 첫 물감",
+      "clip": "prologue",
+      "from": 49.0,
+      "to": 58.27
+    },
+    {
+      "id": "5 함께 칠하기",
+      "clip": "class",
+      "from": 3.0,
+      "to": 6.82
+    },
+    {
+      "id": "6-1 큰 나무 정령",
+      "clip": "class",
+      "from": 7.5,
+      "to": 9.68
+    },
+    {
+      "id": "6-2 시계탑",
+      "clip": "ch2end",
+      "from": 12.4,
+      "to": 14.58
+    },
+    {
+      "id": "6-3 검은 구름 왕궁",
+      "clip": "ch2end",
+      "from": 24.3,
+      "to": 27.03
+    },
+    {
+      "id": "6-4 왕궁 광장",
+      "clip": "boss",
+      "from": 1.0,
+      "to": 4.27
+    },
+    {
+      "id": "7-1 잉크 정령 등장",
+      "clip": "boss",
+      "from": 7.6,
+      "to": 10.87
+    },
+    {
+      "id": "7-2 모두 함께 맞서기",
+      "clip": "boss",
+      "from": 19.0,
+      "to": 25.54
+    },
+    {
+      "id": "8 점등(62.30초)",
+      "clip": "lighting",
+      "from": 4.85,
+      "to": 12.49
+    },
+    {
+      "id": "9 제목",
+      "clip": "lighting",
+      "from": 12.49,
+      "to": 23.5,
+      "speed": 0.9268
+    }
+  ],
+  "text": [
+    {
+      "show": "tag5",
+      "from": 34.7,
+      "to": 38.1
+    },
+    {
+      "show": "tag6",
+      "from": 38.5,
+      "to": 45.2
+    },
+    {
+      "show": "tag7",
+      "from": 52.2,
+      "to": 58.3
+    },
+    {
+      "show": "title",
+      "from": 67.0,
+      "to": 78.0
+    }
+  ],
+  "beat": {
+    "period": 0.5453,
+    "videoOffset": 4.5,
+    "note": "컷은 이 박자에 맞췄다. 음악이 크게 터지는 곳(음악 57.80초)이 점등(영상 62.30초)"
+  },
+  "mix": {
+    "gain": 0,
+    "limit": 0.56
+  },
+  "sfx": [
+    {
+      "at": 0.35,
+      "file": "src/sfx/mixkit/mixkit-1101-single-book-paging.mp3",
+      "gain": -10,
+      "what": "책 표지가 열린다"
+    },
+    {
+      "at": 2.13,
+      "file": "src/sfx/mixkit/mixkit-871-fairy-magic-sparkle.mp3",
+      "gain": -17,
+      "what": "작은 트리가 솟는다"
+    },
+    {
+      "at": 4.28,
+      "file": "src/sfx/cc0/kit-whoosh.ogg",
+      "gain": -14,
+      "what": "책 속으로 들어간다(컷 4.5초)"
+    },
+    {
+      "at": 18.7,
+      "file": "src/sfx/cc0/fs830856.ogg",
+      "gain": -12,
+      "what": "그림자가 별을 낚아챈다"
+    },
+    {
+      "at": 22.2,
+      "file": "src/sfx/mixkit/mixkit-1175-winter-wind-loop.mp3",
+      "gain": -7,
+      "dur": 9.2,
+      "fadeIn": 2.0,
+      "fadeOut": 2.5,
+      "what": "색이 빠진 뒤 바람"
+    },
+    {
+      "at": 31.35,
+      "file": "src/sfx/cc0/fs-447910-plop.ogg",
+      "gain": -9,
+      "what": "첫 물감 1"
+    },
+    {
+      "at": 32.05,
+      "file": "src/sfx/cc0/fs-258269-mouth-pop.ogg",
+      "gain": -9,
+      "what": "첫 물감 2"
+    },
+    {
+      "at": 32.75,
+      "file": "src/sfx/cc0/kit-pop.ogg",
+      "gain": -9,
+      "what": "첫 물감 3"
+    },
+    {
+      "at": 34.75,
+      "file": "src/sfx/cc0/kenney-interface-drop-001.ogg",
+      "gain": -12,
+      "what": "함께 칠하는 물감"
+    },
+    {
+      "at": 35.2,
+      "file": "src/sfx/cc0/fs202230.ogg",
+      "gain": -12,
+      "what": "함께 칠하는 물감"
+    },
+    {
+      "at": 35.55,
+      "file": "src/sfx/cc0/kenney-interface-drop-003.ogg",
+      "gain": -12,
+      "what": "함께 칠하는 물감"
+    },
+    {
+      "at": 36.05,
+      "file": "src/sfx/cc0/fs-447910-plop.ogg",
+      "gain": -12,
+      "what": "함께 칠하는 물감"
+    },
+    {
+      "at": 36.4,
+      "file": "src/sfx/cc0/kenney-interface-drop-002.ogg",
+      "gain": -12,
+      "what": "함께 칠하는 물감"
+    },
+    {
+      "at": 36.95,
+      "file": "src/sfx/cc0/fs-258269-mouth-pop.ogg",
+      "gain": -12,
+      "what": "함께 칠하는 물감"
+    },
+    {
+      "at": 37.35,
+      "file": "src/sfx/cc0/kenney-interface-drop-001.ogg",
+      "gain": -12,
+      "what": "함께 칠하는 물감"
+    },
+    {
+      "at": 37.8,
+      "file": "src/sfx/cc0/fs202230.ogg",
+      "gain": -12,
+      "what": "함께 칠하는 물감"
+    },
+    {
+      "at": 38.24,
+      "file": "src/sfx/mixkit/mixkit-870-sparkling-fairy-glow.mp3",
+      "gain": -14,
+      "what": "큰 나무 정령이 깨어난다"
+    },
+    {
+      "at": 41.04,
+      "file": "src/sfx/cc0/fs384187.ogg",
+      "gain": -10,
+      "what": "시계탑 째"
+    },
+    {
+      "at": 41.58,
+      "file": "src/sfx/cc0/fs384187.ogg",
+      "gain": -13,
+      "what": "시계탑 깍"
+    },
+    {
+      "at": 42.6,
+      "file": "src/sfx/cc0/fs-816262-broomstick-whoosh-3-quiet-okm1.ogg",
+      "gain": -13,
+      "what": "왕궁으로 넘어감"
+    },
+    {
+      "at": 45.33,
+      "file": "src/sfx/cc0/fs-786514-swoosh-v2.ogg",
+      "gain": -13,
+      "what": "왕궁 광장으로 넘어감"
+    },
+    {
+      "at": 48.67,
+      "file": "src/sfx/cc0/kit-impact.ogg",
+      "gain": -8,
+      "what": "잉크 정령 등장"
+    },
+    {
+      "at": 52.3,
+      "file": "src/sfx/cc0/kenney-interface-drop-003.ogg",
+      "gain": -12,
+      "what": "보스전 물감"
+    },
+    {
+      "at": 52.9,
+      "file": "src/sfx/cc0/fs-447910-plop.ogg",
+      "gain": -12,
+      "what": "보스전 물감"
+    },
+    {
+      "at": 53.6,
+      "file": "src/sfx/cc0/kenney-interface-drop-002.ogg",
+      "gain": -12,
+      "what": "보스전 물감"
+    },
+    {
+      "at": 54.2,
+      "file": "src/sfx/cc0/fs-258269-mouth-pop.ogg",
+      "gain": -12,
+      "what": "보스전 물감"
+    },
+    {
+      "at": 54.75,
+      "file": "src/sfx/cc0/kenney-interface-drop-001.ogg",
+      "gain": -12,
+      "what": "보스전 물감"
+    },
+    {
+      "at": 55.4,
+      "file": "src/sfx/cc0/fs202230.ogg",
+      "gain": -12,
+      "what": "보스전 물감"
+    },
+    {
+      "at": 55.9,
+      "file": "src/sfx/cc0/kenney-interface-drop-003.ogg",
+      "gain": -12,
+      "what": "보스전 물감"
+    },
+    {
+      "at": 56.6,
+      "file": "src/sfx/cc0/fs-447910-plop.ogg",
+      "gain": -12,
+      "what": "보스전 물감"
+    },
+    {
+      "at": 57.1,
+      "file": "src/sfx/cc0/kenney-interface-drop-002.ogg",
+      "gain": -12,
+      "what": "보스전 물감"
+    },
+    {
+      "at": 57.75,
+      "file": "src/sfx/cc0/fs-258269-mouth-pop.ogg",
+      "gain": -12,
+      "what": "보스전 물감"
+    },
+    {
+      "at": 60.29,
+      "file": "src/sfx/cc0/kit-riser.ogg",
+      "gain": -11,
+      "what": "점등 직전 고조(62.30에 끝남)"
+    },
+    {
+      "at": 62.3,
+      "file": "src/sfx/mixkit/mixkit-939-christmas-magic-bell-hit.mp3",
+      "gain": -9,
+      "what": "트리 점등"
+    },
+    {
+      "at": 62.7,
+      "file": "src/sfx/mixkit/mixkit-2352-magic-glitter-or-particles.mp3",
+      "gain": -17,
+      "dur": 5.5,
+      "fadeIn": 0.3,
+      "fadeOut": 2.0,
+      "what": "빛이 퍼진다"
+    },
+    {
+      "at": 67.0,
+      "file": "src/sfx/mixkit/mixkit-3109-relaxing-bell-chime.mp3",
+      "gain": -11,
+      "what": "제목"
+    }
+  ]
+}

@@ -6,6 +6,7 @@ import { connect } from "./net.js";
 import { CUTS, PHOTO_CAMERA } from "./cutscenes.js";
 import { clockText, countdown } from "./ceremony.js";
 import { LOOKS } from "./protocol.js";
+import "./lines.js"; // 컷신 자막을 대사.md의 글로 맞춘다
 
 const $ = (s) => document.querySelector(s),
   SAVED = "iceman.teacher",
@@ -113,6 +114,7 @@ function show(m) {
   room.querySelector("[name=lock]").classList.toggle("on", m.locked);
   room.querySelector("[name=pause]").textContent = m.paused ? "재개" : "일시정지";
 }
+room.querySelector("[name=watch]").addEventListener("click", () => window.open("./stage.html?watch=room", "_blank", "noopener"));
 room.querySelector("[name=lock]").addEventListener("click", () => net.send({ t: "lock", v: !state.locked }));
 room.querySelector("[name=start]").addEventListener("click", () => net.send({ t: "start" }));
 room.querySelector("[name=pause]").addEventListener("click", () => net.send({ t: "pause", v: !state.paused }));

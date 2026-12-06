@@ -6,7 +6,7 @@ export function serverUrl() {
 }
 
 /**
- * onOpen(net): 연결될 때마다(처음·다시 붙음). 여기서 join을 보낸다.
+ * onOpen(net): 연결될 때마다(처음·다시 붙음). 여기서 입장 메시지를 보낸다.
  * onMessage(json), onBinary(ArrayBuffer), onState("open"|"lost")
  */
 export function connect({ onOpen, onMessage, onBinary, onState }) {
@@ -51,6 +51,7 @@ export function connect({ onOpen, onMessage, onBinary, onState }) {
     setTimeout(open, Math.min(5000, 300 * 2 ** retry++)); // 끊기면 0.3, 0.6, 1.2 … 5초 간격으로 다시 붙는다
   }
   function open() {
+    if (closed) return;
     ws = new WebSocket(serverUrl());
     ws.binaryType = "arraybuffer";
     ws.onopen = () => {

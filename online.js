@@ -9,7 +9,7 @@ import * as P from "./protocol.js";
 import { MOB } from "./mobsim.js";
 import { iceFigure } from "./bossart.js";
 
-export function onlineRoom({ net, welcome, scene, camera, game, hud, setPos, player }) {
+export function onlineRoom({ net, welcome, scene, camera, game, hud, setPos, player, watch = false }) {
   const me = welcome.id,
     night = welcome.chapter === 4,
     peers = new Map(), // 번호 → { mesh, label, x, z, yaw, tx, tz, tyaw, act, seen, look }
@@ -21,7 +21,7 @@ export function onlineRoom({ net, welcome, scene, camera, game, hud, setPos, pla
     paused = welcome.paused,
     sendT = 0,
     time = 0,
-    people = 0,
+    people = -1,
     waving = false, // 장 전환 비행 중 손 흔들기
     started = false; // api를 만든 뒤(첫 입장 컷신은 stage가 재생기를 만든 뒤 직접 튼다)
 
@@ -44,6 +44,7 @@ export function onlineRoom({ net, welcome, scene, camera, game, hud, setPos, pla
       let o = peers.get(p.id);
       if (o && JSON.stringify(o.look) === JSON.stringify(p.look)) {
         o.label.textContent = p.name;
+        if (watch && !p.online) o.seen = -1;
         continue;
       }
       if (o) drop(p.id);
@@ -58,6 +59,14 @@ export function onlineRoom({ net, welcome, scene, camera, game, hud, setPos, pla
       peers.set(p.id, { mesh, label, ice: welcome.chapter === 3 && iceFigure(mesh), look: p.look, x: 0, z: 0, yaw: 0, tx: 0, tz: 0, tyaw: 0, act: 0, seen: -1 });
     }
     for (let id of [...peers.keys()]) if (!keep.has(id)) drop(id);
+  }
+  function positions(list, instant = false) {
+    for (let p of list) {
+      let o = peers.get(p.id);
+      if (!o) continue;
+      if (instant || o.seen < 0) Object.assign(o, { x: p.x, z: p.z, yaw: p.yaw });
+      Object.assign(o, { tx: p.x, tz: p.z, tyaw: p.yaw, act: p.act, seen: time });
+    }
   }
   function drop(id) {
     let o = peers.get(id);
@@ -81,15 +90,23 @@ export function onlineRoom({ net, welcome, scene, camera, game, hud, setPos, pla
   function welcomeAgain(w) {
     phase = w.phase;
     paused = w.paused;
+    setPeers(w.peers);
+    if (watch) {
+      positions(w.players, true);
+      hud.people(w.players.length);
+      people = w.players.length;
+    }
     if (night) {
-      setPeers(w.peers);
       for (const [id, until] of w.shields ?? []) game.shield?.(meshOf(id), (until - net.serverNow()) / 1000);
       blockState();
+      if (watch && started) api.update(0);
       if (started) api.onNight?.(w);
       return;
     }
-    game.setShotNo(w.lastNo);
-    game.setAmmo({ n: w.ammo, lastNo: w.lastNo });
+    if (!watch) {
+      game.setShotNo(w.lastNo);
+      game.setAmmo({ n: w.ammo, lastNo: w.lastNo });
+    }
     game.setDrops(w.drops);
     game.setPuddles(w.puddles);
     game.setMobs(w.mobs ?? []);
@@ -97,8 +114,7 @@ export function onlineRoom({ net, welcome, scene, camera, game, hud, setPos, pla
     game.setSeals(w.seals);
     w.springs?.forEach((at, i) => game.springRest(i, at - net.serverNow()));
     game.setFlow(w.flow);
-    if (w.cut && started) api.onCut?.({ t: "cutscene", ...w.cut }); // 늦게 들어옴·재접속: 그 위치부터(첫 입장은 stage가 재생기를 만든 뒤 부른다)
-    setPeers(w.peers);
+    if (started && (w.cut || watch && phase !== "wait")) api.onCut?.(w.cut ? { t: "cutscene", ...w.cut } : null); // 첫 입장 컷신은 장 화면에서 직접 재생한다
     game.friends.clear();
     game.setFrozen(false);
     w.frozen?.forEach(freeze);
@@ -208,13 +224,7 @@ export function onlineRoom({ net, welcome, scene, camera, game, hud, setPos, pla
     binary(buf) {
       if (held) return void held.push([1, buf]);
       let kind = new Uint8Array(buf)[0];
-      if (kind === P.PLAYERS)
-        for (let p of P.decodePlayers(buf)) {
-          let o = peers.get(p.id);
-          if (!o) continue;
-          if (o.seen < 0) Object.assign(o, { x: p.x, z: p.z, yaw: p.yaw }); // 처음 보이면 그 자리에 바로 둔다
-          Object.assign(o, { tx: p.x, tz: p.z, tyaw: p.yaw, act: p.act, seen: time });
-        }
+      if (kind === P.PLAYERS) positions(P.decodePlayers(buf));
       else if (kind === P.PAINT) {
         let { sent, events } = P.decodePaint(buf),
           late = Math.max(0, net.serverNow() - sent);
@@ -240,12 +250,12 @@ export function onlineRoom({ net, welcome, scene, camera, game, hud, setPos, pla
     // 프레임마다: 내 위치 보내기, 다른 학생 따라가기, 이름표
     update(dt, mine) {
       time += dt;
-      if ((sendT -= dt) <= 0 && net.open() && (!night || phase === "festival")) {
+      if (!watch && (sendT -= dt) <= 0 && net.open() && (!night || phase === "festival")) {
         sendT = 0.1;
         net.sendBin(P.encodeMove(mine));
       }
       let k = 1 - Math.exp(-dt * 12),
-        count = 1; // 나 포함 지금 접속 인원(UI 4-5: 지금 인원만)
+        count = watch ? 0 : 1; // 지금 접속한 학생만 센다
       for (let [id, o] of peers) {
         let live = o.seen >= 0 && time - o.seen < 1.5; // 1.5초 넘게 소식이 없으면 숨긴다(끊김)
         o.mesh.visible = live && !api.hide;
@@ -272,15 +282,15 @@ export function onlineRoom({ net, welcome, scene, camera, game, hud, setPos, pla
         o.mesh.material.uniforms.gesture.value = waving || o.act === 4 || o.act === 5 ? 1 : 0;
         o.mesh.scale.set(1 / p.stretch, p.stretch, 1).multiplyScalar(0.82);
         if (ice) o.mesh.scale.setScalar(.82);
-        if (night) continue;
+        if (night && (!watch || phase === "ending" || phase === "ended")) continue;
         // 이름표: 가까운 친구만(12m), 화면 안일 때
         let d = camera.position.distanceTo(o.mesh.position);
-        if (d > (ice ? 24 : 12)) continue;
+        if (d > (watch ? 45 : ice ? 24 : 12)) continue;
         v.set(o.x, ground + 1.75, o.z).project(camera);
-        if (v.z > 1 || Math.abs(v.x) > 1.05 || Math.abs(v.y) > 1.05) continue;
+        if (v.z > 1 || (watch && v.z < -1) || Math.abs(v.x) > 1.05 || Math.abs(v.y) > 1.05) continue;
         o.label.hidden = false;
         o.label.style.transform = `translate(${((v.x + 1) / 2) * innerWidth}px, ${((1 - v.y) / 2) * innerHeight}px) translate(-50%, -100%)`;
-        o.label.style.opacity = ice || d < 9 ? 1 : (12 - d) / 3;
+        o.label.style.opacity = watch ? Math.min(1, (46 - d) / 5) : ice || d < 9 ? 1 : (12 - d) / 3;
       }
       if (count !== people) hud.people((people = count));
     },

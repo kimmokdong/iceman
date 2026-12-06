@@ -1,0 +1,49 @@
+# Goal
+Finish the storybook re-skin of the in-game UI of "우리가 되찾은 크리스마스": the last three parts still drawn with plain CSS shapes — the **boss display**, the **settings panel** and the **ending name labels** — must use painted watercolor art like the rest of the HUD. The game's identity is its hand-painted look; flat CSS boxes break it.
+
+# Context
+- Project root: `C:\Users\hyunseung\Desktop\iceman-main` (not a git repo). Three.js + vanilla JS ES modules + Vite 6. A Vite dev server is already running at http://localhost:5178 — use it; do not start/stop/restart it. Do not start the room server (5179); never touch port 5190.
+- Read first: `docs/game/art-spec.md` (palette, line/shape rules, the table of painted UI assets and how each is sliced, the font section) and the already re-skinned rules in `style.css` — `#hud .banner` (tag art, `border-image`), `#hud .fairy p` (9-slice bubble), `#hud .people` / `.bottle` (pill art `talk/bubble-small.png`), `#progressStrip span` (chip art), `.skipCut` (gold button art `home/btn-gold.png`), `#hud .gear` (round button art `home/btn-round.png` + `icon-gear.png`). New work must look like it belongs with these.
+- Existing painted assets you should reuse before making anything new: `public/assets/ui/home/` — `card-paper.png` (720×480 paper card), `panel-page.png`, `plaque.png` (1600×220 long paper plaque), `field.png` (input field), `btn-gold.png`, `btn-round.png`, `icon-check.png`; `public/assets/ui/talk/` — `bubble.png`, `bubble-small.png`, `chip.png`, `ribbon.png`, `caption.png`, `tag-goal.png`; `public/assets/ui/` — `icon-seal-1..4.png`, `icon-star.png`, `icon-bottle.png`, `icon-gear.png`, `fairy-*.png`. Inspect their real pixel sizes and transparent margins before choosing slices (pill and plaque ends must not be cut inside the rounded part — earlier work needed slices ≥ 115–125 px on 240–260 px tall art).
+- The three parts today:
+  1. **Boss display** — `hud.js` (`boss.className = "bossDisplay"` and the code that fills it) and `style.css` rules starting at `.bossDisplay` (≈ lines 510–549): a dark rounded bar (`::before` with `background: #261d30`), boss portrait, orb, arm, gauge and milestone marks drawn with CSS; states `.help`, `.covered`, `.rainbow`, `.splash`; narrow-screen rule in a media query. Visible in `stage.html?ch=3&prologue=0` after `lab.paint.soloBoss()`.
+  2. **Settings panel** — `hud.js` (`<div class="settings" role="dialog" aria-label="설정" …>`) and `style.css` `#hud .settings …` (≈ lines 555–566): white rounded box, native select/range inputs, a flat gold 「계속하기」-style button (`.resume`). Opens with the gear button, `Esc`, or `lab.paint.hud.openSettings()`.
+  3. **Ending name labels** — the name tags over each snowman in the group photo of the ending (`ending.js`, CSS near the `.endingSave` / name label rules in `style.css`; search for where name elements are created). Visible in `stage.html?scene=ending&cls=별빛 반` from about 9 s. Known problem T4 (in `docs/game/quality-review.md`): names longer than 6 characters overlap their neighbours — while re-skinning, give the label a maximum width with an ellipsis so neighbours never overlap.
+- Another worker has just finished bug fixes in `hud.js`, `style.css`, `paintgame.js` and others (see `docs/game/bugfix-report.md`), including a rainbow bottle state (B10). Build on the current files; do not undo those changes.
+- Project rules: every user-visible string and every code comment is Korean. Do not change any existing Korean UI text. No emoji. No commits. Phone-sized screens are out of scope; check 1366×768, 1024×768 and 1920×1080.
+- Fonts: titles `var(--story)` (Gowun Batang 700), labels `var(--talk)` (Gowun Dodum). Text colour on paper `#3b3145`.
+
+## Required result
+1. **Boss display**: no flat dark bar. A painted frame (reuse `home/plaque.png` or generate a dedicated boss frame) holds the portrait, the orb/gauge and the milestone marks; the gauge track and fill are painted textures (image-based, e.g. a watercolor stroke masked by width), not flat colour blocks. All existing states keep working and stay readable: `.help` (bigger orb), `.covered` (arm shown, orb hidden), `.rainbow`, `.splash`, and the narrow-screen layout (≤ the existing breakpoint) must still fit without covering the people count and gear. Keep every existing class name, element and `aria-*` so `hud.js` logic and tests keep working.
+2. **Settings panel**: a 9-slice paper card with the title in `var(--story)`; the select uses the painted field art; range sliders have a painted track and a painted round thumb (`home/btn-round.png` or new art) — style `::-webkit-slider-runnable-track` / `::-webkit-slider-thumb` and the Firefox equivalents; the resume button uses the gold button art exactly like `.skipCut`. Focus-visible states remain clearly visible. Size about the same as now (≈ 380 px wide), centred, readable at 1024×768.
+3. **Ending name labels**: small painted pills (chip or small-bubble art), `var(--talk)`, max width with `text-overflow: ellipsis`, never overlapping neighbours for 3-row class photos with 30 students; the photo that is saved/baked must not get worse (if names are also drawn onto a canvas in `ending.js`, keep that path working; restyle it only if it is simple and safe).
+4. **New images only when reuse cannot do it.** If you generate images: watercolor storybook style matching the existing UI art (soft paper texture, thin brown-purple pencil outline, warm cream/peach paper with a lilac shadow edge), PNG with real transparency (no painted checkerboard, no background), no text baked in, generous transparent padding, saved under `public/assets/ui/hud/` with clear names (e.g. `boss-frame.png`, `gauge-track.png`, `gauge-fill.png`, `slider-thumb.png`). Record each new file in the asset table of `docs/game/art-spec.md` (id, filename, pixel size, transparency, how it is sliced/used, status `generated`). If image generation is unavailable to you, say so in the report and complete the re-skin with reused assets only — do not fake images with CSS or SVG drawings.
+
+# Files to touch
+- `style.css` — only the rules of these three parts (plus new rules next to them).
+- `hud.js` — markup of the boss display / settings panel only if the art needs an extra wrapper element; no behaviour changes.
+- `ending.js` — name label element/class only if needed.
+- `public/assets/ui/hud/*.png` — new images, only if needed.
+- `docs/game/art-spec.md` — add rows for new assets and one short paragraph on the three re-skinned parts.
+- New: `docs/game/ui-art-report.md` (Korean), screenshots under `docs/game/evidence/ui-art/` (JPEG, at most 10), temp scripts `tools/_art_*.mjs` (Playwright resolves only from `tools/`; launch `chromium.launch({ channel: "msedge", headless: true, args: ["--enable-gpu", "--ignore-gpu-blocklist", "--use-angle=d3d11"] })`; wait for `window.lab?.paint`).
+
+# Done criteria
+- AC-01: Boss display at 1366×768 in `?ch=3&prologue=0` after `lab.paint.soloBoss()`: painted frame and painted gauge, no flat `#261d30` bar, portrait/orb/milestones readable; screenshot.
+- AC-02: Boss display states `.help`, `.covered`, `.rainbow` each shown once (toggle the class for the screenshot if needed) and still readable; narrow layout at 1024×768 does not overlap the people count, gear or goal tag (state measured rectangles).
+- AC-03: Settings panel at 1366×768 and 1024×768: paper card, painted field, painted slider track and thumb, gold art button; every control still works (change a slider and the select, press the resume button → panel closes, values saved as before); focus ring visible with keyboard Tab.
+- AC-04: Ending at 1366×768 with a 30-name class containing names of 2, 4 and 8 characters: labels are painted pills, long names end with an ellipsis, and no two labels overlap (measure rectangles of all labels; report the count of overlapping pairs = 0).
+- AC-05: Every new PNG: file exists, decoded size as documented, has fully transparent pixels and visible subject pixels (measure with a small script), no text baked in; listed in `art-spec.md`.
+- AC-06: Regression: `npm run build` passes; `stage.html?prologue=0` HUD (goal tag, fairy bubble, bottle, people, gear, progress strip) looks unchanged; 0 page errors in the three flows; `npm run paintcheck` still prints `c6d44806`, `861dfa91`, `"lateSame":true`.
+
+# Do NOT touch
+- Game behaviour and logic (`paintgame.js`, `stage.js`, `input.js`, `cutscenes.js`, `cutplayer.js`, `flow.js`, `mobsim.js`, `paintcore.js`), `server/**`, `entry.js`, `freecam.js`, `cuts.html`, `cuts.js`, `cuts.css`, `vite.config.js`, `tools/bots.mjs`, `tools/trailer-*.mjs`, `trailer/**`, `public/chapters/**`, `package.json`, `node_modules`.
+- Existing painted assets (do not edit or overwrite files under `public/assets/ui/home/`, `talk/` or the icons) and the already re-skinned HUD rules.
+- Existing Korean UI strings. `docs/**` other than `art-spec.md` additions, the new report and evidence folder. No commits.
+- Servers and processes you did not start; ports 5179 and 5190; the Vite server on 5178.
+- Never permanently delete files. Use powershell -NoProfile -File "$HOME\.claude\trash.ps1" <path>.
+- If the trash helper is missing or fails, stop deletion and report it.
+
+# How to self-check
+- Playwright scripts `tools/_art_*.mjs` against http://localhost:5178 for AC-01…AC-04 (screenshots into the evidence folder and look at them yourself), a pixel check script for AC-05, then `npm run build` and `npm run paintcheck`.
+- Write `docs/game/ui-art-report.md` in Korean: what changed per part, which assets were reused or newly generated (with sizes and slices), a table AC-01…AC-06 with PASS/FAIL and measured evidence, and what you could not do or verify.
+- Send every `tools/_art_*.mjs` to the recycle bin when finished. Do not claim browser checks you did not execute.

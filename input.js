@@ -14,7 +14,58 @@ const LOOK = Math.PI, // 화면 가로 전체를 끌면 180° 돈다
   HOLD = 0.35, // 이만큼(초) 가만히 누르면 연사(C)
   COOLDOWN = 0.2;
 
-export function inputManager({ canvas, camera, paint, onEmote }) {
+export function watchInput({ canvas, active, sensitivity, move, turn, wheel, hotkey }) {
+  const off = new AbortController(), sig = { signal: off.signal }, keys = new Set();
+  const movement = ["KeyW", "KeyA", "KeyS", "KeyD", "KeyQ", "KeyE"];
+  const shift = ["ShiftLeft", "ShiftRight"];
+  const locked = () => document.pointerLockElement === canvas;
+  const clear = () => keys.clear();
+  canvas.addEventListener("click", () => {
+    if (active() && !locked()) canvas.requestPointerLock()?.catch?.(() => {});
+  }, sig);
+  document.addEventListener("mousemove", (e) => {
+    if (!active() || !locked()) return;
+    const k = .0026 * sensitivity();
+    turn(-e.movementX * k, -e.movementY * k);
+  }, sig);
+  canvas.addEventListener("wheel", (e) => {
+    if (!active()) return;
+    e.preventDefault();
+    const delta = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 100 : 1);
+    wheel(-Math.max(-3, Math.min(3, delta / 100)) * 2);
+  }, { ...sig, passive: false });
+  addEventListener("keydown", (e) => {
+    if (e.code === "Escape" && locked()) document.exitPointerLock();
+    if (e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || e.target.closest?.("input, select, textarea, [contenteditable]")) return;
+    if (movement.includes(e.code) || shift.includes(e.code)) {
+      if (!active()) return;
+      e.preventDefault();
+      keys.add(e.code);
+      if (!e.repeat && movement.includes(e.code)) move();
+    } else if (["Tab", "KeyH", "KeyN", "F1"].includes(e.code)) {
+      e.preventDefault();
+      if (!e.repeat) hotkey(e.code);
+    }
+  }, sig);
+  addEventListener("keyup", (e) => keys.delete(e.code), sig);
+  addEventListener("blur", clear, sig);
+  document.addEventListener("visibilitychange", () => document.hidden && clear(), sig);
+  const down = (code) => Number(keys.has(code));
+  return {
+    axes: () => [
+      down("KeyD") - down("KeyA"), 0, down("KeyW") - down("KeyS"), // 가운데 값(높이만 바꾸기)은 쓰지 않는다: 보는 쪽으로 날아간다
+      shift.some((code) => keys.has(code)) ? 3 : 1,
+    ],
+    clear,
+    unlock: () => locked() && document.exitPointerLock(),
+    dispose() {
+      off.abort();
+      if (locked()) document.exitPointerLock();
+    },
+  };
+}
+
+export function inputManager({ canvas, camera, paint, onEmote, active = () => true }) {
   const opts = { mode: "B", assist: 0.35, pcAssist: 0.2, look: 1 }, // look: 설정의 손가락 둘러보기 감도
     off = new AbortController(),
     sig = { signal: off.signal };
@@ -112,6 +163,7 @@ export function inputManager({ canvas, camera, paint, onEmote }) {
   addEventListener(
     "pointerdown",
     (e) => {
+      if (!active()) return;
       if (e.pointerType === "mouse") return setTouch(false);
       if (e.target !== canvas && e.target.closest?.("#touchUi") !== ui) return; // 시험 패널, 설정 등은 그대로
       setTouch(true);
@@ -139,6 +191,7 @@ export function inputManager({ canvas, camera, paint, onEmote }) {
     { passive: false, signal: off.signal },
   );
   addEventListener("pointermove", (e) => {
+    if (!active()) return;
     let f = fingers.get(e.pointerId);
     if (!f) return;
     let dx = e.clientX - f.x,
@@ -176,7 +229,7 @@ export function inputManager({ canvas, camera, paint, onEmote }) {
       fireBtn.classList.remove("on");
     }
     // C: 움직이지 않고 짧게 누르면 그쪽으로 쏜다(조이스틱 자리에서 누른 것도)
-    if (opts.mode === "C" && f.role !== "fire" && !f.moved && f.t < HOLD && e.type === "pointerup") shootAt(f.x, f.y);
+    if (active() && opts.mode === "C" && f.role !== "fire" && !f.moved && f.t < HOLD && e.type === "pointerup") shootAt(f.x, f.y);
   };
   addEventListener("pointerup", up, sig);
   addEventListener("pointercancel", up, sig);
@@ -185,6 +238,7 @@ export function inputManager({ canvas, camera, paint, onEmote }) {
   // 키보드: WASD·방향키 이동, Shift 달리기, 1~4 감정 표현. 장 안에는 점프가 없다(PRD 7-1).
   const MOVE = ["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "ShiftLeft", "ShiftRight"];
   addEventListener("keydown", (e) => {
+    if (!active()) return;
     if (MOVE.includes(e.code)) e.preventDefault(), keys.add(e.code);
     else if (/^Digit[1-4]$/.test(e.code) && !e.repeat) onEmote?.(+e.code.slice(5));
   }, sig);
@@ -208,6 +262,7 @@ export function inputManager({ canvas, camera, paint, onEmote }) {
     move,
     opts,
     isTouch: () => touch,
+    cancel,
     // 장을 지울 때: 리스너와 터치 화면을 걷는다
     dispose() {
       off.abort();

@@ -1,20 +1,35 @@
-import * as T from "three";
+﻿import * as T from "three";
 import { part, merge, material, shape as g, rng, uni } from "./art.js";
 import { paperPine, paperRidges } from "./popup.js";
 import { loadHomes } from "./assets.js";
 import { lantern, cookie, giftBox } from "./spirits.js";
 // 걸을 수 있는 곳·출발점·구역·방울 자리·맨홀은 서버도 쓰므로 stage2map.js에 있다.
-import { HALF, PLAZA, ROAD, ALLEY, ALLEY_W, CORNER, ZONES, QUAD, HOLES, TREE, FACE, spawn, inside, spot, zoneAt } from "./stage2map.js";
+import { HALF, PLAZA, ROAD, ALLEY, ALLEY_W, OUTER, OUTER_W, CORNER, ZONES, QUAD, HOLES, TREE, FACE, spawn, inside, spot, zoneAt } from "./stage2map.js";
+import { L } from "./lines.js"; // 게임 속 글은 대사.md에서 읽는다
 
 // 2장 「시간이 멈춘 마을」(PRD 11장): 한낮. 가운데 트리 광장 + 십자 큰길 + 네모 골목 + 구역 넷
 // (A 크리스마스 시장, B 주택가, C 시계탑 광장, D 연못 골목). 기준 그림: docs/장별 환경 기준 그림.webp 가운데.
 // 칠할 물체 사이는 2m 가까이 띄운다(아트 6장). 정령 14(쿠키 인형 4, 선물 상자 4, 랜턴 6)도 칠할 물체다.
 // 커다란 트리는 별이 없어 칠할 물체에서 빠진다(점등식에서 별을 단다).
 
+// 안쪽 배치의 탐색 범위를 고정해야 기존 물체의 자리와 난수 순서가 유지된다.
+const INNER_HALF = 37.5, INNER_CORNER = 46;
+
+// 수업 길이를 맞출 때 이 표를 고친다(24명이 사람 속도로 약 5분). 구역마다 바깥 순환로 길가의 여덟 터에 무엇을 지을지 적는다.
+// h 집(집 모델), bread·flower·letter·book·cup·candy 가게(간판), windmill 풍차 방앗간, bellHall 종탑 회관, barn 큰 헛간
+const VILLAGE = {
+  lots: [
+    ["h", "bread", "h", "cup", "candy", "h", "windmill", "h"], // A 장터 바깥
+    ["h", "h", "bellHall", "h", "h", "book", "h", "h"], // B 주택가 바깥
+    ["letter", "h", "candy", "h", "h", "flower", "h", "bread"], // C 시계탑 바깥
+    ["h", "barn", "h", "cup", "h", "flower", "h", "h"], // D 연못 바깥
+  ],
+};
+
 // 한낮 하늘(아트 5장): 위 맑은 하늘색 → 지평선 따뜻한 흰빛. 칠하기 전에는 회색, 장 전환 지평선 물결(farFill)로 물든다.
 function noonSky(scene) {
   const sky = new T.Mesh(
-    new T.SphereGeometry(150, 48, 24),
+    new T.SphereGeometry(195, 48, 24),
     new T.ShaderMaterial({
       side: T.BackSide,
       depthWrite: false,
@@ -60,9 +75,9 @@ export async function buildVillage(scene, night = false) {
     let ax = Math.abs(x),
       az = Math.abs(z);
     return (
-      ax + r < HALF + 0.4 &&
-      az + r < HALF + 0.4 &&
-      Math.hypot(x, z) + r < CORNER + 0.4 &&
+      ax + r < INNER_HALF + 0.4 &&
+      az + r < INNER_HALF + 0.4 &&
+      Math.hypot(x, z) + r < INNER_CORNER + 0.4 &&
       Math.hypot(x, z) - r > PLAZA + 0.8 &&
       ax - r > ROAD / 2 + 0.6 &&
       az - r > ROAD / 2 + 0.6 &&
@@ -74,8 +89,8 @@ export async function buildVillage(scene, night = false) {
   const free = (i, r, where = "any") => {
     let [sx, sz] = QUAD[i];
     for (let k = 0; k < 800; k++) {
-      let x = sx * (3 + random() * (HALF - 3)),
-        z = sz * (3 + random() * (HALF - 3)),
+      let x = sx * (3 + random() * (INNER_HALF - 3)),
+        z = sz * (3 + random() * (INNER_HALF - 3)),
         m = Math.max(Math.abs(x), Math.abs(z));
       if ((where === "in" && m > ALLEY) || (where === "out" && m < ALLEY)) continue;
       if (room(x, z, r)) return [x, z];
@@ -242,21 +257,25 @@ export async function buildVillage(scene, night = false) {
   };
 
   // ── 땅: 눈 덮인 마을, 트리 광장 돌바닥, 십자 큰길, 네모 골목 ──
-  p(g.box, "#eef1f8", 0, -0.1, 0, 260, 0.2, 260);
+  p(g.box, "#eef1f8", 0, -0.1, 0, 320, 0.2, 320);
   p(g.disc, "#e4dccb", 0, 0.008, 0, PLAZA, 0.016, PLAZA);
   for (let a of [0, Math.PI / 2]) p(g.box, "#cdbd9f", 0, 0.012, 0, a ? 2 * HALF : ROAD, 0.02, a ? ROAD : 2 * HALF);
   for (let [sx, sz] of [[1, 0], [-1, 0], [0, 1], [0, -1]])
     p(g.box, "#c9b89a", sx * ALLEY, 0.014, sz * ALLEY, sx ? ALLEY_W : 2 * ALLEY + ALLEY_W, 0.02, sz ? ALLEY_W : 2 * ALLEY + ALLEY_W);
+  for (const [sx, sz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    p(g.box, "#c5b393", sx * OUTER, 0.017, sz * OUTER,
+      sx ? OUTER_W : OUTER * 2 + OUTER_W, 0.02, sz ? OUTER * 2 + OUTER_W : OUTER_W);
+  }
   for (let i = 0; i < 40; i++) {
-    let x = (random() * 2 - 1) * HALF,
-      z = (random() * 2 - 1) * HALF;
+    let x = (random() * 2 - 1) * INNER_HALF,
+      z = (random() * 2 - 1) * INNER_HALF;
     if (!room(x, z, 1, 0)) continue;
     p(g.low, "#f6f7fb", x, 0, z, 0.8 + random() * 1.2, 0.25 + random() * 0.25, 0.8 + random() * 1);
   }
   // 잉크 맨홀 자리: 둥근 쇠뚜껑(몬스터는 paintgame이 띄운다). 길 위라 진행에 들지 않는다.
   for (let [x, z] of HOLES) {
-    p(g.disc, "#4a4458", x, 0.02, z, 0.85, 0.04, 0.85);
-    p(g.ring, "#2d2838", x, 0.04, z, 0.78, 0.78, 0.1, Math.PI / 2, 0, 0);
+    p(g.disc, night ? "#ab9e82" : "#4a4458", x, 0.02, z, 0.85, 0.04, 0.85);
+    p(g.ring, night ? "#81745e" : "#2d2838", x, 0.04, z, 0.78, 0.78, 0.1, Math.PI / 2, 0, 0);
   }
 
   // ── 가운데 트리 광장: 커다란 트리(칠할 물체 아님, 별 자리는 비었다), 선물 상자 정령 넷, 분수대, 의자 ──
@@ -411,15 +430,396 @@ export async function buildVillage(scene, night = false) {
     mailbox(...free(3, 0.5, "out"));
   }
 
+  // ── 넓어진 바깥 마을(수업 길이 맞추기): 바깥 순환로를 따라 집터를 내고, 구역마다 마을다운 큰 건물을 둔다 ──
+  // 소품 자리에서 본 좌표로 부품을 놓는다: u 오른쪽, v 앞(a 방향, 길 쪽). turn은 소품 안에서 더 돌리는 각, rz는 기울기.
+  const local = (x, z, a, put = p) => (geo, c, u, y, v, sx = 1, sy = sx, sz = sx, turn = 0, rz = 0) =>
+    put(geo, c, x + Math.cos(a) * u + Math.sin(a) * v, y, z - Math.sin(a) * u + Math.cos(a) * v, sx, sy, sz, 0, a + turn, rz);
+  const frame = (x, z, a) => (u, v) => [x + Math.cos(a) * u + Math.sin(a) * v, z - Math.sin(a) * u + Math.cos(a) * v];
+  const SNOW = "#f4f6fb",
+    RINGS = "#e2c9a0",
+    GLOW = "#ffe2a0",
+    LIE = Math.PI / 2;
+  const dot = new T.SphereGeometry(1, 8, 6), // 열매·전구처럼 작은 공
+    taper = new T.CylinderGeometry(0.62, 1, 1, 10), // 위가 좁은 풍차 몸통
+    octa = new T.CylinderGeometry(1, 1, 1, 8), // 여덟 모 마루
+    rim = new T.TorusGeometry(1, 0.12, 6, 20).rotateX(Math.PI / 2); // 눕힌 고리(목도리)
+  // 벽에 붙이는 창: 틀, 불빛, 창살, 창턱 눈. side면 옆벽(u 쪽을 본다)
+  const windowAt = (x, z, a, u, y, v, w, h, side = 0) => {
+    const q = local(x, z, a),
+      ql = local(x, z, a, l),
+      t = side ? LIE : 0,
+      du = side ? side * 0.05 : 0,
+      dv = side ? 0 : 0.05;
+    q(g.box, "#7a4d32", u, y, v, w + 0.22, h + 0.22, 0.1, t);
+    ql(g.box, GLOW, u + du, y, v + dv, w, h, 0.06, t);
+    q(g.box, "#7a4d32", u + du * 1.6, y, v + dv * 1.6, 0.06, h, 0.05, t);
+    q(g.box, SNOW, u + du * 2, y - h / 2 - 0.12, v + dv * 2, w + 0.3, 0.1, 0.24, t);
+  };
+  // 가게 간판(문 위): 빵, 꽃, 편지, 책, 찻잔, 사탕
+  const SIGNS = {
+    bread(q) {
+      q(g.low, "#d9a05b", 0, 2.78, 1.86, 0.5, 0.24, 0.14);
+      for (let k = -1; k <= 1; k++) q(g.box, "#b8743f", k * 0.22, 2.84, 1.97, 0.05, 0.3, 0.05, 0, 0.5);
+    },
+    flower(q) {
+      q(g.box, "#4f8a52", 0, 2.55, 1.86, 0.06, 0.5, 0.05);
+      for (let k = 0; k < 5; k++) q(dot, "#e77fa8", Math.sin(k * 1.257) * 0.2, 2.9 + Math.cos(k * 1.257) * 0.2, 1.88, 0.13, 0.13, 0.07);
+      q(dot, "#e8b84a", 0, 2.9, 1.92, 0.1, 0.1, 0.07);
+    },
+    letter(q) {
+      q(g.box, "#fbf2df", 0, 2.78, 1.86, 0.8, 0.5, 0.06);
+      for (let s of [-1, 1]) q(g.box, "#c8463d", s * 0.19, 2.85, 1.9, 0.05, 0.5, 0.03, 0, s * 0.95);
+      q(dot, "#c8463d", 0, 2.7, 1.91, 0.08, 0.08, 0.04);
+    },
+    book(q) {
+      for (let s of [-1, 1]) {
+        q(g.box, "#4f8fc9", s * 0.24, 2.78, 1.86, 0.5, 0.56, 0.06, 0, -s * 0.12);
+        q(g.box, "#fbf2df", s * 0.23, 2.79, 1.9, 0.4, 0.46, 0.04, 0, -s * 0.12);
+      }
+      q(g.box, "#34407a", 0, 2.74, 1.9, 0.06, 0.6, 0.08);
+    },
+    cup(q) {
+      q(g.pole, "#fbf2df", 0, 2.7, 1.9, 0.24, 0.34, 0.16);
+      q(g.ring, "#fbf2df", 0.3, 2.7, 1.88, 0.12, 0.12, 0.4);
+      q(g.pole, "#c8463d", 0, 2.84, 1.9, 0.25, 0.06, 0.17);
+      for (let k = 0; k < 3; k++) q(dot, "#e9edf5", (k - 1) * 0.12, 3.04 + (k % 2) * 0.08, 1.9, 0.05);
+    },
+    candy(q) {
+      q(g.pole, "#fbf2df", 0, 2.45, 1.86, 0.03, 0.5, 0.03);
+      q(g.pole, "#d94a4a", 0, 2.88, 1.88, 0.3, 0.08, 0.3, LIE, LIE);
+      q(g.pole, "#fbf2df", 0, 2.88, 1.93, 0.19, 0.04, 0.19, LIE, LIE);
+      q(g.pole, "#d94a4a", 0, 2.88, 1.96, 0.09, 0.04, 0.09, LIE, LIE);
+    },
+  };
+  // 가게: 기존 작은 가게 모양에 간판, 굴뚝, 줄무늬 차양을 더한다
+  const store = (x, z, a, wall, roof, kind) => {
+    const q = local(x, z, a);
+    shop(x, z, a, wall, roof, () => {});
+    SIGNS[kind](q);
+    q(g.box, "#b8b2c6", 1.3, 4.6, -0.8, 0.6, 1.6, 0.6);
+    q(g.box, SNOW, 1.3, 5.44, -0.8, 0.72, 0.12, 0.72);
+    for (let k = 0; k < 5; k++) q(g.box, k % 2 ? "#fbf2df" : roof, -0.8 + k * 0.4, 2.28, 2.08, 0.4, 0.08, 0.7);
+  };
+  // 눈사람(마을 것보다 조금 공들인 것): 세 덩이, 당근 코, 목도리, 모자, 팔
+  const snowfolk = (x, z, a, s = 1, scarf = "#d94a4a") => {
+    const q = local(x, z, a);
+    q(g.ball, SNOW, 0, 0.5 * s, 0, 0.58 * s);
+    q(g.ball, SNOW, 0, 1.22 * s, 0, 0.42 * s);
+    q(g.ball, SNOW, 0, 1.78 * s, 0, 0.3 * s);
+    q(g.cone, "#e48a3c", 0, 1.78 * s, 0.4 * s, 0.05 * s, 0.28 * s, 0.05 * s, LIE, LIE);
+    for (let t of [-1, 1]) q(dot, "#3b3434", t * 0.1 * s, 1.86 * s, 0.27 * s, 0.035 * s);
+    for (let y of [1.1, 1.3]) q(dot, "#3b3434", 0, y * s, 0.41 * s, 0.04 * s);
+    q(rim, scarf, 0, 1.52 * s, 0, 0.3 * s, s, 0.3 * s);
+    q(g.box, scarf, 0.2 * s, 1.32 * s, 0.3 * s, 0.12 * s, 0.4 * s, 0.05 * s, 0, 0.15);
+    q(g.pole, "#2b2b38", 0, 2.04 * s, 0, 0.3 * s, 0.04 * s, 0.3 * s);
+    q(g.pole, "#2b2b38", 0, 2.2 * s, 0, 0.2 * s, 0.3 * s, 0.2 * s);
+    for (let t of [-1, 1]) q(g.pole, "#6b4a36", t * 0.62 * s, 1.3 * s, 0, 0.025, 0.6 * s, 0.025, 0, -t);
+    thing(x, z, 0.7 * s, 2.4 * s);
+  };
+  // 장작더미
+  const woodpile = (x, z, a) => {
+    const q = local(x, z, a);
+    [[-0.4, 0.2], [0, 0.2], [0.4, 0.2], [-0.2, 0.55], [0.2, 0.55], [0, 0.9]].forEach(([u, y], k) => {
+      q(g.pole, k % 2 ? "#8a5a3c" : "#9b6b48", u, y, 0, 0.2, 1.6, 0.2, LIE, LIE);
+      for (let s of [-1, 1]) q(g.pole, RINGS, u, y, s * 0.81, 0.15, 0.03, 0.15, LIE, LIE);
+    });
+    for (let s of [-1, 1]) q(g.pole, "#7a5a43", s * 0.66, 0.35, 0, 0.05, 0.7, 0.05);
+    q(g.low, SNOW, 0, 1.08, 0, 0.3, 0.1, 0.7);
+    thing(x, z, 1, 1.2);
+  };
+  // 썰매
+  const sled = (x, z, a, c = "#c8463d") => {
+    const q = local(x, z, a);
+    q(g.box, c, 0, 0.42, 0, 0.75, 0.22, 1.6);
+    for (let s of [-1, 1]) {
+      q(g.box, "#e8b84a", s * 0.33, 0.16, 0, 0.07, 0.07, 1.9);
+      for (let v of [-0.5, 0.5]) q(g.box, "#e8b84a", s * 0.33, 0.27, v, 0.06, 0.2, 0.06);
+    }
+    q(g.low, SNOW, 0, 0.55, -0.2, 0.3, 0.06, 0.5);
+    thing(x, z, 1, 0.8);
+  };
+  // 손수레: 바퀴 둘, 손잡이, 선물을 실었다
+  const cart = (x, z, a) => {
+    const q = local(x, z, a);
+    q(g.box, "#a8774f", 0, 0.75, 0, 1.3, 0.12, 2);
+    for (let s of [-1, 1]) {
+      q(g.box, "#8a5f42", s * 0.62, 1, 0, 0.08, 0.4, 2);
+      q(g.pole, "#7a5a43", s * 0.76, 0.48, -0.2, 0.48, 0.1, 0.48, 0, LIE);
+      q(g.pole, "#3d4a5a", s * 0.83, 0.48, -0.2, 0.12, 0.06, 0.12, 0, LIE);
+      q(g.box, "#8a5f42", s * 0.5, 0.86, 1.5, 0.07, 0.07, 1.1);
+    }
+    for (let v of [-0.98, 0.98]) q(g.box, "#8a5f42", 0, 1, v, 1.3, 0.4, 0.07);
+    q(g.box, "#7a5a43", 0, 0.36, 1.05, 0.08, 0.72, 0.08);
+    [["#d94a4a", -0.3, -0.5, 0.5], ["#4f8fc9", 0.3, -0.35, 0.42], ["#4f9a5e", 0, 0.35, 0.56], ["#e8b84a", 0.34, 0.55, 0.36]].forEach(([c, u, v, s]) => {
+      q(g.box, c, u, 0.81 + s / 2, v, s, s, s);
+      q(g.box, "#f1d27a", u, 0.81 + s / 2, v, s * 0.18, s * 1.02, s * 1.02);
+    });
+    thing(x, z, 1.35, 1.6);
+  };
+  // 우물
+  const well = (x, z, a) => {
+    const q = local(x, z, a);
+    q(g.pole, "#b8b2c6", 0, 0.38, 0, 0.85, 0.76, 0.85);
+    for (let k = 0; k < 8; k++) q(g.box, "#9c94a8", Math.sin(k * 0.785) * 0.8, 0.78, Math.cos(k * 0.785) * 0.8, 0.5, 0.12, 0.26, k * 0.785);
+    q(g.pole, "#a9d4ea", 0, 0.775, 0, 0.62, 0.02, 0.62);
+    for (let s of [-1, 1]) q(g.box, "#7a5a43", s * 0.78, 1.45, 0, 0.1, 1.5, 0.1);
+    q(g.pole, "#8a5a3c", 0, 1.95, 0, 0.06, 1.7, 0.06, 0, LIE);
+    q(g.pole, RINGS, 0, 1.52, 0, 0.012, 0.86, 0.012);
+    q(g.pole, "#9b6b48", 0, 1.05, 0, 0.16, 0.26, 0.16);
+    q(prism, "#c8463d", 0, 2.2, 0, 2.1, 0.6, 1.4);
+    q(prism, SNOW, 0, 2.45, 0, 2.16, 0.38, 0.8);
+    thing(x, z, 1.15, 2.9);
+  };
+  // 그네: A자 기둥 둘, 가로대, 줄에 매단 앉을깨 둘
+  const swing = (x, z, a) => {
+    const q = local(x, z, a);
+    for (let s of [-1, 1]) for (let t of [-1, 1]) q(g.box, "#c8463d", s * 1.3, 1.1, 0, 0.09, 2.4, 0.09, LIE, t * 0.3);
+    q(g.pole, "#c8463d", 0, 2.22, 0, 0.06, 2.8, 0.06, 0, LIE);
+    [["#4f8fc9", -0.5], ["#e8b84a", 0.5]].forEach(([c, u]) => {
+      for (let s of [-1, 1]) q(g.pole, "#5a4636", u + s * 0.2, 1.4, 0, 0.012, 1.6, 0.012);
+      q(g.box, c, u, 0.6, 0, 0.5, 0.06, 0.24);
+      q(g.low, SNOW, u, 0.65, 0, 0.2, 0.04, 0.1);
+    });
+    thing(x, z, 1.5, 2.4, false);
+  };
+  // 미끄럼틀: 사다리, 난간 달린 단, 기울어진 미끄럼판
+  const slide = (x, z, a) => {
+    const q = local(x, z, a);
+    for (let u of [-0.4, 0.4]) for (let v of [-0.4, 0.4]) q(g.pole, "#4f8fc9", u, 0.8, v - 0.9, 0.05, 1.6, 0.05);
+    q(g.box, "#e8b84a", 0, 1.62, -0.9, 1, 0.08, 1);
+    for (let u of [-0.45, 0.45]) q(g.box, "#4f8fc9", u, 2, -0.9, 0.05, 0.05, 1);
+    for (let u of [-0.45, 0.45]) q(g.pole, "#4f8fc9", u, 1.85, -1.38, 0.035, 0.5, 0.035);
+    for (let k = 1; k < 5; k++) q(g.box, "#c8463d", 0, k * 0.32, -1.48, 0.7, 0.05, 0.06);
+    q(g.box, "#d94a4a", 0, 0.92, 0.55, 0.06, 2.5, 0.7, LIE, 0.98);
+    for (let u of [-0.37, 0.37]) q(g.box, "#e8b84a", u, 1.02, 0.55, 0.2, 2.5, 0.05, LIE, 0.98);
+    q(g.low, SNOW, 0, 0.1, 1.9, 0.5, 0.1, 0.4);
+    thing(x, z, 1.6, 2.2, true, 1);
+  };
+  // 시소
+  const seesaw = (x, z, a) => {
+    const q = local(x, z, a);
+    q(prism, "#4f8a52", 0, 0, 0, 0.5, 0.55, 0.7);
+    q(g.box, "#e8b84a", 0, 0.62, 0, 0.07, 3, 0.3, LIE, 1.38);
+    for (let s of [-1, 1]) {
+      q(g.pole, "#c8463d", 0, 0.62 + s * 0.4, s * 1.25, 0.03, 0.3, 0.03);
+      q(g.box, "#c8463d", 0, 0.74 + s * 0.4, s * 1.25, 0.34, 0.03, 0.03);
+    }
+    thing(x, z, 1.5, 1.2, false);
+  };
+  // 풍차 방앗간: 위가 좁은 몸통, 둘레 마루, 지붕, 날개 넷
+  const windmill = (x, z, a) => {
+    const q = local(x, z, a);
+    q(g.pole, "#b8b2c6", 0, 0.35, 0, 2.8, 0.7, 2.8);
+    q(taper, "#f1d9b5", 0, 4.2, 0, 2.6, 7, 2.6);
+    q(g.pole, "#a8774f", 0, 3.6, 0, 2.5, 0.14, 2.5);
+    for (let k = 0; k < 12; k++) q(g.pole, "#8a5f42", Math.sin(k * 0.524) * 2.4, 4.05, Math.cos(k * 0.524) * 2.4, 0.04, 0.8, 0.04);
+    q(g.ring, "#8a5f42", 0, 4.45, 0, 2.4, 2.4, 0.3, 0, 0);
+    q(g.cone, "#a5503d", 0, 8.6, 0, 1.95, 1.9, 1.95);
+    q(g.cone, SNOW, 0, 9.05, 0, 1.05, 1.05, 1.05);
+    q(g.box, "#7a4d32", 0, 1.7, 2.5, 1, 2, 0.12);
+    q(g.pole, "#7a4d32", 0, 2.7, 2.5, 0.5, 0.12, 0.5, LIE, LIE);
+    windowAt(x, z, a, 0, 5.4, 1.98, 0.6, 0.7);
+    windowAt(x, z, a, 2.24, 2.6, 0, 0.6, 0.7, 1);
+    windowAt(x, z, a, -2.24, 2.6, 0, 0.6, 0.7, -1);
+    q(g.pole, "#7a4d32", 0, 7.3, 1.9, 0.22, 1.1, 0.22, LIE, LIE);
+    for (let k = 0; k < 4; k++) {
+      let t = k * LIE + 0.5,
+        su = -Math.sin(t),
+        cy = Math.cos(t);
+      q(g.box, "#7a5a43", su * 1.9, 7.3 + cy * 1.9, 2.5, 0.12, 3.5, 0.07, 0, t);
+      q(g.box, "#fbf2df", su * 2.1 + cy * 0.45, 7.3 + cy * 2.1 - su * 0.45, 2.47, 0.8, 2.6, 0.04, 0, t);
+      for (let j = 0; j < 4; j++) q(g.box, "#7a5a43", su * (1 + j * 0.72) + cy * 0.45, 7.3 + cy * (1 + j * 0.72) - su * 0.45, 2.52, 0.86, 0.05, 0.05, 0, t);
+    }
+    thing(x, z, 3.3, 10, true, 2.9);
+  };
+  // 종탑 회관: 본채와 앞쪽 종탑, 둥근 창, 종, 옆 창 셋씩
+  const bellHall = (x, z, a) => {
+    const q = local(x, z, a),
+      ql = local(x, z, a, l);
+    q(g.box, "#f1e6d2", 0, 2, -1.2, 5.2, 4, 6.6);
+    q(g.box, "#b8b2c6", 0, 0.25, -1.2, 5.5, 0.5, 6.9);
+    q(prism, "#3f5f8a", 0, 4, -1.2, 7.2, 2.4, 5.8, LIE);
+    q(g.box, SNOW, 0, 6.36, -1.2, 0.5, 0.16, 7.3);
+    q(g.box, "#e7d8bd", 0, 4.5, 2.9, 2.8, 9, 2.8);
+    q(g.box, "#b08a62", 0, 9.1, 2.9, 3.1, 0.3, 3.1);
+    for (let s of [-1, 1]) for (let t of [-1, 1]) q(g.box, "#e7d8bd", s * 1.1, 10, 2.9 + t * 1.1, 0.5, 1.6, 0.5);
+    q(g.box, "#b08a62", 0, 10.9, 2.9, 3.1, 0.25, 3.1);
+    q(pyramid, "#3f5f8a", 0, 12.4, 2.9, 2.3, 2.8, 2.3);
+    q(pyramid, SNOW, 0, 13.25, 2.9, 0.95, 1.15, 0.95);
+    q(dot, "#e8b84a", 0, 13.95, 2.9, 0.2);
+    q(g.pole, "#d9a93a", 0, 10.15, 2.9, 0.45, 0.55, 0.45);
+    q(g.cone, "#d9a93a", 0, 10.55, 2.9, 0.32, 0.4, 0.32);
+    q(dot, "#7a4d32", 0, 9.82, 2.9, 0.12);
+    q(g.box, "#7a4d32", 0, 1.2, 4.32, 1.3, 2.4, 0.1);
+    q(g.pole, "#7a4d32", 0, 2.4, 4.32, 0.65, 0.1, 0.65, LIE, LIE);
+    q(g.ring, "#4f8a52", 0, 1.9, 4.42, 0.32, 0.32, 0.5);
+    q(dot, "#d94a4a", 0, 1.6, 4.46, 0.08);
+    ql(g.pole, GLOW, 0, 6.3, 4.31, 0.55, 0.06, 0.55, LIE, LIE);
+    q(g.ring, "#b08a62", 0, 6.3, 4.33, 0.6, 0.6, 0.4);
+    q(g.box, "#c9b79c", 0, 0.15, 4.9, 2, 0.3, 1);
+    for (let s of [-1, 1]) for (let v of [-3.2, -1.2, 0.8]) windowAt(x, z, a, s * 2.6, 2.4, v, 0.7, 1.5, s);
+    thing(x, z, 5, 14, true, 4.6);
+  };
+  // 큰 헛간: 붉은 널벽, 흰 테두리, X자 큰 문, 건초 다락
+  const barn = (x, z, a) => {
+    const q = local(x, z, a);
+    q(g.box, "#b8493b", 0, 2, 0, 6, 4, 5);
+    for (let s of [-1, 1]) for (let t of [-1, 1]) q(g.box, "#fbf2df", s * 3, 2, t * 2.5, 0.16, 4, 0.16);
+    q(prism, "#6b4a36", 0, 4, 0, 6.5, 2.2, 5.6);
+    q(g.box, SNOW, 0, 6.16, 0, 6.6, 0.16, 0.5);
+    for (let s of [-1, 1]) q(prism, "#b8493b", s * 3, 4, 0, 0.1, 1.95, 4.96);
+    for (let s of [-1, 1]) {
+      q(g.box, "#8a3a30", s * 0.76, 1.4, 2.53, 1.44, 2.8, 0.08);
+      for (let t of [-1, 1]) q(g.box, "#fbf2df", s * 0.76, 1.4, 2.58, 0.1, 3.1, 0.04, 0, t * 0.48);
+      q(g.box, "#fbf2df", s * 0.76, 2.82, 2.58, 1.5, 0.1, 0.04);
+      q(g.box, "#fbf2df", s * 1.5, 1.4, 2.58, 0.1, 2.9, 0.04);
+    }
+    q(g.box, "#fbf2df", 0, 1.4, 2.58, 0.08, 2.9, 0.04);
+    q(g.box, "#5a4636", 0, 4.4, 2.53, 1.1, 0.9, 0.08);
+    q(g.box, "#e8c46a", 0, 4.25, 2.62, 0.9, 0.55, 0.2);
+    q(g.box, "#7a5a43", 0, 5.2, 3, 0.1, 0.1, 1);
+    for (let s of [-1, 1]) windowAt(x, z, a, s * 3.02, 2.2, 0, 0.8, 0.8, s);
+    q(g.pole, "#3d4a5a", 0, 6.7, 0, 0.03, 1, 0.03);
+    q(g.box, "#3d4a5a", 0, 7.1, 0, 0.6, 0.05, 0.03);
+    q(g.cone, "#d9a93a", 0.2, 7.3, 0, 0.14, 0.3, 0.05);
+    thing(x, z, 4.6, 7.4, true, 4.1);
+  };
+  // 음악당: 여덟 모 마루, 기둥 여덟, 난간, 고깔 지붕, 전구 줄
+  const bandstand = (x, z, a) => {
+    const q = local(x, z, a),
+      ql = local(x, z, a, l);
+    q(octa, "#c9b79c", 0, 0.3, 0, 2.9, 0.6, 2.9, Math.PI / 8);
+    q(g.box, "#b8a888", 0, 0.15, 3, 1.6, 0.3, 0.9);
+    for (let k = 0; k < 8; k++) {
+      let b = k * 0.785 + 0.393,
+        u = Math.sin(b) * 2.5,
+        v = Math.cos(b) * 2.5;
+      q(g.pole, "#f4f0e6", u, 2, v, 0.09, 2.8, 0.09);
+      if (k !== 0 && k !== 7) {
+        let b2 = b + 0.393;
+        q(g.box, "#f4f0e6", Math.sin(b2) * 2.31, 1.15, Math.cos(b2) * 2.31, 1.9, 0.07, 0.07, b2);
+        q(g.box, "#f4f0e6", Math.sin(b2) * 2.31, 0.85, Math.cos(b2) * 2.31, 1.9, 0.05, 0.05, b2);
+      }
+      ql(dot, ["#ffd27a", "#ff9a8a", "#a8e0ff"][k % 3], Math.sin(b + 0.393) * 2.45, 3.2, Math.cos(b + 0.393) * 2.45, 0.1, 0.13, 0.1);
+    }
+    q(g.pole, "#b08a62", 0, 3.45, 0, 2.85, 0.14, 2.85);
+    q(g.cone, "#c8463d", 0, 4.35, 0, 3.15, 1.7, 3.15);
+    q(g.cone, SNOW, 0, 4.82, 0, 1.6, 0.9, 1.6);
+    q(dot, "#e8b84a", 0, 5.4, 0, 0.18);
+    q(g.pole, "#e8b84a", 0, 5.25, 0, 0.03, 0.3, 0.03);
+    thing(x, z, 3.2, 5.6, true, 2.9);
+  };
+
+  // 집터(길가 10m, 길에서 뒤 담까지 18m). 앞뜰에 우체통과 장식, 뒤뜰에 소나무. k로 집집마다 조금씩 다르게.
+  const yardPines = (f, n, k, skip = false) => {
+    if (!skip) for (let s of [-1, 1]) pine(...f(s * 2.5, -6.3), 6.2 + ((k * 7 + s) % 5) * 0.45);
+    // 뒷줄은 앞줄과 엇갈리게, 옆집 나무와 겹치지 않게 제 터 안에만 심는다
+    for (let j = 0; j < Math.min(n, 2); j++) pine(...f(j ? 1.4 : -3.6, -10.4), 6.6 + ((k * 3 + j) % 4) * 0.5);
+  };
+  let homeNo = 0;
+  const houseLot = (x, z, a, k) => {
+    const f = frame(x, z, a);
+    house(homes, ...f(0, -0.6), a, homeNo++, 0.85);
+    mailbox(...f(-2.9, 4.5));
+    if (k % 3 === 0) xtree(...f(2.6, 4));
+    else if (k % 3 === 1) snowfolk(...f(2.8, 4.2), a + 0.3, 0.9, ["#d94a4a", "#4f8fc9", "#4f9a5e"][k % 3]);
+    else flowers(...f(2.8, 4.3));
+    if (k % 2) lamp(...f(-5, 5.4));
+    fence(...f(5, -1.5), ...f(5, 3.6));
+    if (k % 4 === 2) {
+      woodpile(...f(2.7, -5.4), a + LIE);
+      pine(...f(-2.5, -6.3), 6.8);
+      yardPines(f, 2, k, true);
+    } else yardPines(f, 2, k);
+  };
+  const shopLot = (x, z, a, k, wall, roof, kind) => {
+    const f = frame(x, z, a);
+    store(...f(0, -0.4), a, wall, roof, kind);
+    barrel(...f(-3.3, 3));
+    if (k % 2) giftPile(...f(3.5, 3.5));
+    else bench(...f(3.4, 3.6), a + Math.PI);
+    if (k % 2 === 0) lamp(...f(-5, 5.4));
+    yardPines(f, 2, k);
+  };
+  // 구역마다 길가 여덟 터(옆길 넷, 앞길 넷)와 모퉁이 하나. LOTS의 글자: h 집, s 가게, 그 밖은 큰 건물
+  const WALLS = ["#f1d9b5", "#cfe0ef", "#e7d8bd", "#f3d6d0", "#dfe8cf"],
+    ROOFS = ["#c8463d", "#3f5f8a", "#4f8a52", "#b8743f", "#9b7fc4"];
+  VILLAGE.lots.forEach((row, i) => {
+    const [sx, sz] = QUAD[i];
+    row.forEach((kind, k) => {
+      const t = 9 + (k % 4) * 10,
+        sideX = k < 4,
+        x = sideX ? sx * 49.8 : sx * t,
+        z = sideX ? sz * t : sz * 49.8,
+        a = sideX ? (-sx * Math.PI) / 2 : sz > 0 ? Math.PI : 0,
+        n = i * 8 + k;
+      if (kind === "h") houseLot(x, z, a, n);
+      else if (kind in SIGNS) shopLot(x, z, a, n, WALLS[n % 5], ROOFS[(n + 2) % 5], kind);
+      else {
+        const f = frame(x, z, a);
+        if (kind === "windmill") windmill(...f(0, -0.6), a);
+        else if (kind === "bellHall") bellHall(...f(0, -1.2), a);
+        else barn(...f(0, -0.6), a);
+        lamp(...f(-5, 5.4));
+        if (kind !== "bellHall") yardPines(f, 2, n, true);
+        else yardPines(f, 3, n, true);
+      }
+    });
+    // 모퉁이 쉼터
+    const a = Math.atan2(-sx, -sz),
+      f = frame(sx * 48.6, sz * 48.6, a);
+    if (i === 0) {
+      // 장터 모퉁이: 우물, 손수레, 가판대 둘
+      well(...f(0, 0), a);
+      cart(...f(-3.6, 1.6), a + 0.6);
+      stall(...f(4.4, 3.4), a - 0.5, "#e8a13a");
+      stall(...f(-4.6, -3.4), a + 0.9, "#4f8a52");
+      barrel(...f(2.4, -2.6));
+      giftPile(...f(0.4, 3.6));
+    } else if (i === 1) {
+      // 놀이터
+      swing(...f(0, -1.6), a);
+      slide(...f(-3.8, 1.6), a + 0.5);
+      seesaw(...f(3.6, 1.8), a - 0.6);
+      snowfolk(...f(0.4, 3.2), a, 1, "#4f8fc9");
+      snowfolk(...f(1.5, 3.6), a - 0.3, 0.7, "#e8b84a");
+      bench(...f(-0.6, -4.6), a);
+    } else if (i === 2) {
+      // 음악당 뜰
+      bandstand(...f(0, 0), a);
+      bench(...f(-4.6, 2.6), a + Math.PI - 0.5);
+      bench(...f(4.6, 2.6), a + Math.PI + 0.5);
+      lamp(...f(-3.4, 5.2));
+      lamp(...f(3.4, 5.2));
+      xtree(...f(0, -4.6));
+    } else {
+      // 눈사람 가족과 썰매
+      snowfolk(...f(0, 0), a, 1.25, "#d94a4a");
+      snowfolk(...f(-1.7, 0.6), a + 0.2, 1, "#4f9a5e");
+      snowfolk(...f(1.5, 0.7), a - 0.2, 0.8, "#4f8fc9");
+      snowfolk(...f(0.5, 1.8), a, 0.55, "#e8b84a");
+      sled(...f(-3.8, 2.6), a + 0.7);
+      sled(...f(3.8, 2.4), a - 0.8, "#4f8fc9");
+      xtree(...f(-3.4, -2.8));
+      xtree(...f(3.4, -2.8));
+      bench(...f(0, 4.6), a + Math.PI);
+    }
+  });
+  dot.dispose();
+  taper.dispose();
+  octa.dispose();
+  rim.dispose();
+
   // ── 가까운 배경 세 겹: 마을 둘레 너머 지붕과 숲(30·60·90%) ──
   let n = 0;
-  for (let [layer, r0, r1, step] of [[0, 47.5, 49.5, 4.6], [1, 50.5, 52.5, 4.2], [2, 53.5, 55, 3.6]])
+  for (let [layer, r0, r1, step] of [[0, 73, 74, 5.2], [1, 75, 76, 4.8], [2, 76.5, 77.1, 4.4]])
     for (let k = 0, count = Math.round((Math.PI * 2 * r0) / step); k < count; k++) {
       let a = ((k + random() * 0.5) / count) * Math.PI * 2,
         r = r0 + random() * (r1 - r0),
         x = r * Math.sin(a),
         z = r * Math.cos(a);
-      if (layer < 2 && k % 3 !== 2) {
+      // 모퉁이 뜰(장터·놀이터·음악당) 바로 뒤는 지붕 대신 숲으로 둘러 가까운 소품이 돋보이게 한다
+      if (layer < 2 && k % 3 !== 2 && Math.abs(Math.sin(2 * a)) < 0.86) {
         // 담 너머 지붕: 벽과 박공지붕
         let w = 3 + random() * 1.4,
           h = 3 + random() * 1.5 + layer;
@@ -427,15 +827,15 @@ export async function buildVillage(scene, night = false) {
         bp(prism, ["#c8463d", "#3f5f8a", "#4f8a52", "#b8743f"][n % 4], x, h, z, w * 1.1, 1.4, w * 0.9, 0, a + Math.PI / 2);
         backdrop[layer].push([x, z, w * 0.62, h + 1.6]);
       } else {
-        let h = 5.5 + random() * 1.5;
+        let h = 5.1 + random() * 1.2;
         paperPine(bp, x, z, h, n);
         backdrop[layer].push([x, z, h * 0.35, h]);
       }
       n++;
     }
   // ── 먼 배경: 산 능선(격자 밖), 북쪽 멀리 검은 구름에 덮인 왕궁(3장 예고) ──
-  paperRidges(bp, random, 1.2);
-  {
+  paperRidges(bp, random, 1.46);
+  if (!night) {
     let [wx, wz] = [0, -100];
     for (let [dx, w, h] of [[0, 10, 40], [-10, 6, 31], [10, 6, 31], [-18, 5, 23], [18, 5, 23]]) {
       p(g.box, "#4a4458", wx + dx, h / 2, wz, w, h, w);
@@ -459,15 +859,16 @@ export async function buildVillage(scene, night = false) {
     stage: {
       label: "마을의 색",
       strip: 2,
-      title: "제2장 · 시간이 멈춘 마을",
-      goal: "마을의 색을 되찾아요",
+      title: L("C2-제목", "제2장 · 시간이 멈춘 마을"),
+      goal: L("C2-목표", "마을의 색을 되찾아요"),
       zones: ZONES,
-      view: { pos: [0, 62, 66], target: [0, 0, 0] },
-      min: [-58, -1, -58],
-      cells: [232, 32, 232],
+      view: { pos: [0, 96, 99], target: [0, 0, 0] },
+      min: [-80, -1, -80],
+      cells: [320, 32, 320],
       things,
       backdrop,
       spot,
     },
   };
 }
+

@@ -12,6 +12,7 @@ export const MOB = {
   spawn: 6, // 새로 나오는 간격(초)
   first: 12, // 장 시작 뒤 첫 몬스터까지(초)
   close: 0.8, // 구역 진행이 이만큼이면 맨홀이 닫힌다
+  clearAfter: 20, // 마지막 맨홀이 닫힌 뒤 남은 몬스터가 사라질 때까지(초)
   look: 22, // 이만큼(m) 안의 색 있는 물체를 노린다
   body: 0.45, // 몸 반지름(m, 맞히기는 조금 넓게)
   id: 254, // 칠하기 묶음에서 빼앗기 사건의 학생 번호 자리(함께 쏘기 255처럼)
@@ -19,11 +20,12 @@ export const MOB = {
 export const mobCap = (people) => Math.min(MOB.max, 4 + Math.floor(people * 0.3));
 
 // holes: [[x, z, 구역]], inside(x, z): 걸을 수 있는 땅, obstacles: [[x, z, r]], random: 0~1
-export function mobSim({ core, holes, inside, obstacles = [], random = Math.random }) {
+export function mobSim({ core, holes, inside, obstacles = [], settleOnClose = false, random = Math.random }) {
   const things = core.things,
     slots = Array(MOB.max).fill(null),
     open = holes.map(() => true);
-  let spawnT = MOB.first;
+  let spawnT = MOB.first,
+    closedT = 0;
   // 빼앗기는 칸이 속한 첫 물체를 따른다(paintcore.drain): 다른 물체와 겹친 칸은 빼고 고른다(그 물체가 되돌림 판정을 받게)
   const samplesOf = (t) => {
     let own = t.samples.filter((n) => things.find((o) => o.own.has(n)) === t);
@@ -86,6 +88,11 @@ export function mobSim({ core, holes, inside, obstacles = [], random = Math.rand
       if (gatesOpen) holes.forEach((h, i) => {
         if (open[i] && zoneDone(h[2]) >= MOB.close) (open[i] = false), (out.holes = true);
       });
+      const sealed = settleOnClose && !open.includes(true);
+      if (sealed && (closedT += dt) >= MOB.clearAfter) {
+        slots.fill(null);
+        return out;
+      }
       if (gatesOpen && (spawnT -= dt) <= 0) {
         spawnT = MOB.spawn;
         let free = slots.indexOf(null),
@@ -109,7 +116,7 @@ export function mobSim({ core, holes, inside, obstacles = [], random = Math.rand
           gz = t.z + ((m.z - t.z) / d) * reach;
           // 닿았으면 그 물체 표본 칸 하나를 골라 둘레 색을 빼앗는다
           if (d <= reach + 0.3) {
-            if ((m.wait -= dt) <= 0) {
+            if (!sealed && (m.wait -= dt) <= 0) {
               m.wait = MOB.every;
               let own = (t.ownSamples ??= samplesOf(t)),
                 cell = own[Math.floor(random() * own.length)],

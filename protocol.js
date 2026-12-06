@@ -14,7 +14,7 @@ export const LIMITS = {
   emptyMs: 10 * 60 * 1000, // 빈 방을 지우기까지
   carry: 30, // 물감 최대
   start: 15, // 장 시작 물감
-  pick: 4, // 방울 하나
+  pick: 8, // 방울 하나(후하게: 아껴 쏘면 가끔만 주우러 가도 되게)
   cooldown: 0.2, // 연사 간격(초)
   range: 32, // 사거리(m). 서버는 카메라 뒤 거리와 지연을 생각해 여유를 둔다
 };
@@ -44,6 +44,22 @@ export function puddleDrops([x, z]) {
 // 칠하기 묶음에는 학생 번호 대신 id 255로 실어 보낸다(봇 재생·늦게 들어온 학생 스냅숏이 같은 그림이 되게).
 // 터진 웅덩이(1장)·정화된 몬스터(2장)가 떨어뜨리는 방울 칸: 방울 목록 끝, 번호 × 2 + 0·1(서버와 화면이 같은 칸을 쓴다)
 export const BONUS = 24;
+// 색을 되찾은 정령이 고맙다며 뿌리는 방울: 정령마다 셋, 한 장에 한 번씩만. 칸은 위 보너스 칸 뒤, 정령 번호 × 3 + 0·1·2
+export const SPIRIT = { max: 16, drops: 3 };
+export const SPIRIT_SLOTS = SPIRIT.max * SPIRIT.drops;
+// 정령 [x, z, 몸 반지름] 둘레의 빈자리 셋(지도 가운데 쪽부터 고르게. 서버와 혼자 놀기가 같은 곳을 고른다).
+// free(x, z): 지도 안이고 물체에 막히지 않은 자리인가. 빈자리가 모자라면 정령 발치에 둔다.
+export function spiritDrops([x, z, r], free) {
+  let out = [],
+    a0 = Math.atan2(-x, -z);
+  for (let d of [r + 1.2, r + 2])
+    for (let turn of [0, 2.094, -2.094, 1.047, -1.047, Math.PI]) {
+      let at = [x + Math.sin(a0 + turn) * d, z + Math.cos(a0 + turn) * d];
+      if (out.length < SPIRIT.drops && free(...at) && out.every(([ox, oz]) => Math.hypot(ox - at[0], oz - at[1]) > 1)) out.push(at);
+    }
+  while (out.length < SPIRIT.drops) out.push([x, z]);
+  return out;
+}
 export const COMBO = { id: 255, reach: 4, spread: 1.6, window: 1000, near: 3, need: 3, rest: 5, apart: 6 }; // rest초 동안 apart m 안에서는 다시 안 터진다(무지개가 흔해지지 않게)
 export const shotSeed = (room, id, no) => (hash(room, id, no, 77) * 4294967296) >>> 0;
 // 자유 축제(PRD 15장). 감정은 위치의 동작 번호 2~5로 실어 보낸다(0 대기, 1 이동). 숫자 1~4가 이 차례다.

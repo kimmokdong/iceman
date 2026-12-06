@@ -32,6 +32,7 @@ export function qualityManager({ gl, apply }) {
     mode = "auto",
     win = [], // [시각, 프레임 ms]
     hold = 0,
+    warm = -1, // 이 시각까지는 재지 않는다(-1: 다음 프레임부터 3초)
     sum = 0,
     count = 0;
   const set = (t) => {
@@ -48,11 +49,15 @@ export function qualityManager({ gl, apply }) {
       set(m === "low" ? 2 : guessTier(gl).tier);
     },
     set,
-    // 탭이 숨었다 돌아오거나 장을 불러온 직후에는 창을 비운다(그 사이 시간이 한 프레임으로 잡히지 않게).
+    // 탭이 숨었다 돌아오거나 장을 불러온 직후에는 창을 비우고 3초는 재지 않는다.
+    // 그 사이 시간이 한 프레임으로 잡히거나, 불러온 직후의 셰이더·격자 올리기·배경 미리 채움 때문에 단계가 내려가 그대로 굳지 않게.
     reset() {
       win = [];
+      warm = -1;
     },
     frame(ms, now) {
+      if (warm < 0) warm = now + 3000;
+      if (now < warm) return;
       if (ms > 250) return; // 멈춤 한 번(셰이더 준비, 탭 전환)은 평균에 넣지 않는다
       sum += ms;
       count++;

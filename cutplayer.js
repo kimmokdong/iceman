@@ -7,6 +7,16 @@ import { CUTS } from "./cutscenes.js";
 
 const smooth = (u) => u * u * (3 - 2 * u);
 
+// 시각을 곡선의 키 번호 기준 위치로 바꾼다. 처음과 끝에서 속도를 낮춘다.
+export function curveParam(keys, t) {
+  let n = keys.length,
+    i = 0;
+  while (i < n - 2 && t >= keys[i + 1].at) i++;
+  let u = Math.max(0, Math.min(1, (t - keys[i].at) / Math.max(1e-6, keys[i + 1].at - keys[i].at)));
+  if (i === 0 || i === n - 2 || keys[i + 1].at === keys[n - 1].at) u = smooth(u);
+  return (i + u) / (n - 1);
+}
+
 // home(): 내 눈사람 어깨 너머 카메라 {pos, look}(키 값 "home"), device(): 자막 아래 기기별 작은 줄(sub.tip)을 고른다
 export function cutPlayer({ camera, handlers, home, device }) {
   const layer = document.createElement("div");
@@ -36,18 +46,9 @@ export function cutPlayer({ camera, handlers, home, device }) {
       sub: -1,
     };
   }
-  // 시각 t(초) → 곡선 위치(키 번호 기준). 처음·끝 구간만 천천히 출발·도착한다.
-  function param(keys, t) {
-    let n = keys.length,
-      i = 0;
-    while (i < n - 2 && t >= keys[i + 1].at) i++;
-    let u = Math.max(0, Math.min(1, (t - keys[i].at) / Math.max(1e-6, keys[i + 1].at - keys[i].at)));
-    if (i === 0 || i === n - 2 || keys[i + 1].at === keys[n - 1].at) u = smooth(u);
-    return (i + u) / (n - 1);
-  }
   function place(t) {
     let run = cur.runs.findLast((r) => r.keys[0].at <= t) ?? cur.runs[0],
-      p = param(run.keys, t);
+      p = curveParam(run.keys, t);
     camera.position.copy(run.pos.getPoint(p));
     camera.lookAt(run.look.getPoint(p));
     camera.updateMatrixWorld();
@@ -67,7 +68,9 @@ export function cutPlayer({ camera, handlers, home, device }) {
     if (i < 0) return;
     let s = cur.def.subs[i];
     layer.textContent = s.text; // 줄바꿈은 CSS white-space로
-    if (s.tip) layer.append(Object.assign(document.createElement("small"), { textContent: s.tip[device?.() ?? "pc"] }));
+    layer.classList.toggle("top", !!s.top); // 아래쪽을 가리면 안 되는 자막은 위에
+    const tip = s.tip?.[device?.() ?? "pc"];
+    if (tip) layer.append(Object.assign(document.createElement("small"), { textContent: tip }));
   }
   function finish() {
     layer.hidden = true;

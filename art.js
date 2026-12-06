@@ -55,6 +55,10 @@ export const uni = Object.fromEntries(
     paintMin: new T.Vector3(-1, -1, -1),
     paintSize: new T.Vector3(2, 2, 2),
     farFill: 1,
+    // 장 마무리 물결(transition.js): restFrom에서 반지름 restWave(m)까지는 격자 안 표면도 모두 색을 되찾은 것으로 그린다.
+    // 물체로 세지 않는 표면(물체 사이 땅, 물체 둘레 밖으로 나온 가지·지붕, 바깥 숲)이 장 끝 전경에 흰 채로 남지 않게 한다. 꺼짐 = -1e4
+    restFrom: new T.Vector2(),
+    restWave: -1e4,
   }).map(([k, value]) => [k, { value }]),
 );
 const vertex = `
@@ -97,7 +101,7 @@ varying vec2 vBake; uniform float baked,matcap; uniform float mode,bands,soft,sa
 uniform vec3 shadow,ink,lamp;
 uniform float nightVillage,plazaDim,goldenReach,pools;
  #ifndef FIGURE
-uniform sampler3D paint; uniform vec3 paintMin,paintSize; uniform float farFill;
+uniform sampler3D paint; uniform vec3 paintMin,paintSize; uniform float farFill,restWave; uniform vec2 restFrom;
  #ifdef SPIRIT
  uniform float awake;
  #endif
@@ -190,7 +194,7 @@ void main(){
  if(mode==4.){
  // 색 되찾기: 아직 색을 못 찾은 곳은 연필 스케치로 그린다. paint 격자 값(0~1)이 되찾은 정도. 눈사람(FIGURE)은 늘 색이 있다.
  vec3 g=(vP-paintMin)/paintSize;
- float f=all(greaterThanEqual(g,vec3(0.)))&&all(lessThanEqual(g,vec3(1.)))?texture(paint,g).r:farFill;
+ float f=all(greaterThanEqual(g,vec3(0.)))&&all(lessThanEqual(g,vec3(1.)))?max(texture(paint,g).r,1.-smoothstep(restWave-5.,restWave,length(vP.xz-restFrom))):farFill;
  #ifdef SPIRIT
  f=max(f,awake); // 깨어난 정령은 움직여도 색이 그대로(spirits.js)
  #endif

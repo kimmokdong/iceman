@@ -11,6 +11,8 @@ import { pose } from "./motion.js";
 import { buildVillage } from "./stage2.js";
 import { snowFx } from "./snowball.js";
 import { snowEnd } from "./protocol.js";
+import { sound } from "./sound.js";
+import { L } from "./lines.js"; // 게임 속 글은 대사.md에서 읽는다
 
 const STAR_Y = 12, PLACE_STAR = 6, GLOW_SPEED = 8.5;
 const FULL_PAINT = uni.paint.value;
@@ -44,7 +46,7 @@ export function lineUpSpirits(world) {
 // 축제 조준: 칠하기와 같은 어깨 너머 카메라(조준점은 화면 가운데). PC는 화면을 눌러 마우스를 잠그고 누르면 던진다, 터치는 발사 버튼.
 // 방에서는 던지는 순간 서버로 보내고(net.snow) 내 화면은 바로 날린다. 맞음·방패는 서버 답(snow)으로 모든 화면이 같이 그린다.
 export function nightWalk({ scene, camera, controls, player, canvas, net, onSettings }) {
-  const hud = createHud({ onSettings });
+  const hud = createHud({ onSettings, watch: !player });
   hud.aim("restore");
   const fx = snowFx(scene),
     aim = { yaw: 0, pitch: 0 },
@@ -57,7 +59,7 @@ export function nightWalk({ scene, camera, controls, player, canvas, net, onSett
   uni.paint.value = FULL_PAINT;
   uni.farFill.value = 1;
   uni.nightVillage.value = 1;
-  const festival = () => hud.state() === "festival" && !hud.settingsOpen() && !hud.root.classList.contains("paused"),
+  const festival = () => !!player && hud.state() === "festival" && !hud.settingsOpen() && !hud.root.classList.contains("paused"),
     locked = () => document.pointerLockElement === canvas,
     handOf = (mesh) => mesh.localToWorld(hand.set(0.6, 0.85, 0.15)).clone();
   canvas.addEventListener("pointerdown", (e) => {
@@ -79,7 +81,9 @@ export function nightWalk({ scene, camera, controls, player, canvas, net, onSett
     for (const p of game.targets?.() ?? []) d = Math.min(d, friendDistance(ray.slice(0, 3), ray.slice(3), { x: p.x, y: 0.9, z: p.z }, start));
     player.rotation.y = Math.atan2(forward.x, forward.z);
     player.updateMatrixWorld(true);
-    const b = fx.fly(handOf(player), point(ray, d));
+    const to = point(ray, d),
+      b = fx.fly(handOf(player), to, net ? null : () => sound.play("snow_hit", { volume: 0.6, at: [to.x, to.z] })); // 혼자: 닿는 소리만
+    sound.play("snow_throw");
     if (!net) return;
     mine.set(++no, b);
     if (mine.size > 20) mine.delete(mine.keys().next().value);
@@ -110,7 +114,7 @@ export function nightWalk({ scene, camera, controls, player, canvas, net, onSett
       aiming = on;
       if (!on) {
         firing = once = false;
-        if (locked() && hud.state() !== "festival") document.exitPointerLock();
+        if (player && locked() && hud.state() !== "festival") document.exitPointerLock();
       } else {
         place();
         cooldown -= dt;
@@ -123,7 +127,9 @@ export function nightWalk({ scene, camera, controls, player, canvas, net, onSett
       const target = m.hit >= 0 && meshOf(m.hit), to = point(m.ray, m.d), dir = new T.Vector3(...m.ray.slice(3));
       const land = () => {
         if (!target) return;
-        if (m.blocked) return fx.bounce(to, dir);
+        const mine = m.mine || target === player ? { cat: "self" } : { at: [to.x, to.z] }; // 내가 던졌거나 내가 맞으면 또렷하게
+        if (m.blocked) return sound.play("snow_shield", mine), fx.bounce(to, dir);
+        sound.play("snow_hit", mine);
         fx.hit(target);
         fx.shield(target, m.shieldSecs);
       };
@@ -204,10 +210,10 @@ export function villageCeremony(scene, hud, preview) {
   const path = (t, target) => fairyPath.getPoint(T.MathUtils.clamp(t / 10, 0, 1), target);
   return {
     sync(state, ribbon = false) {
-      if (state.phase === "festival" && phase === "lighting") hud.ribbon("축제가 시작돼요!");
+      if (state.phase === "festival" && phase === "lighting") hud.ribbon(L("H-20", "축제가 시작돼요!"));
       ({ phase, cut, countAt, festivalEnd } = state);
       const ready = phase === "lighting" && !cut && countAt == null;
-      if (ready && !waiting && ribbon) hud.ribbon("점등식을 시작해요!");
+      if (ready && !waiting && ribbon) hud.ribbon(L("H-21", "점등식을 시작해요!"));
       waiting = ready;
     },
     draw(now) {
@@ -238,7 +244,7 @@ export function villageCeremony(scene, hud, preview) {
         mesh.scale.setScalar(.82);
       }
       const text = phase === "lighting" && !cut ? countdown(countAt, now) : "";
-      if (digits.textContent !== text) digits.textContent = text;
+      if (digits.textContent !== text) (digits.textContent = text) && sound.play("tick"); // 소리: 카운트다운 숫자가 바뀔 때마다
       digits.hidden = !text;
       const left = phase === "festival" && festivalEnd ? clockText(festivalEnd - now) : "";
       if (clock.textContent !== left) clock.textContent = left;
