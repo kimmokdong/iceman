@@ -6,5 +6,6 @@ output/
 .claude/settings.local.json
 # 트레일러 찍은 영상·완성본(파일 하나가 100MB를 넘어 GitHub에 못 올린다)과 받아 온 소리 원본(남의 곡·효과음 파일은 다시 올리지 않는다. 출처는 trailer/CREDITS.txt)
 trailer/clips/
-trailer/out/
+trailer/out/*
+!trailer/out/trailer-v2.mp4
 trailer/src/
