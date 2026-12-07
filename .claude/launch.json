@@ -6,6 +6,12 @@
       "runtimeExecutable": "npm.cmd",
       "runtimeArgs": ["run", "dev", "--", "--port", "5178", "--strictPort"],
       "port": 5178
+    },
+    {
+      "name": "iceman-room",
+      "runtimeExecutable": "npm.cmd",
+      "runtimeArgs": ["run", "server"],
+      "port": 5179
     }
   ]
 }

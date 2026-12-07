@@ -1,5 +1,5 @@
 import * as T from "three";
-import { part, merge, material, shape as g, rng, uni } from "./art.js";
+import { part, merge, mergeMesh, material, shape as g, rng, uni } from "./art.js";
 import { paperPine, paperRidges } from "./popup.js";
 import { castleGate } from "./landmarks.js";
 import { lantern, cookie, giftBox } from "./spirits.js";
@@ -956,7 +956,7 @@ export function buildPalace(scene) {
   }
  float wet=smoothstep`,
   )}`;
-  scene.add(new T.Mesh(merge(parts), courtMaterial), new T.Mesh(merge(far), material({ BACKDROP: 1 })), new T.Mesh(merge(lights), material({ LIGHT: 1 })));
+  scene.add(mergeMesh(parts, courtMaterial), new T.Mesh(merge(far), material({ BACKDROP: 1 })), new T.Mesh(merge(lights), material({ LIGHT: 1 })));
   const palace = palaceDevices(scene, sky, courtColor);
   obstacles.push(...devices);
   return {

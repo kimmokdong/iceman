@@ -265,6 +265,16 @@ export const shape = {
   ring: new T.TorusGeometry(1, 0.16, 10, 28),
   gem: new T.IcosahedronGeometry(1, 0),
 };
+// 크롬북 그래픽 부담(2026-12-07): 작은 물체(가장 긴 축 배율 1.5 이하)는 둘레 조각 수를 줄인 도형으로 만든다(삼각형 약 −45%).
+// 크게 늘린 도형(눈 둔덕 등)은 가장자리가 각져 보여 원래 도형을 쓴다.
+const lighter = new Map([
+  [shape.ball, new T.SphereGeometry(1, 12, 8)],
+  [shape.low, new T.SphereGeometry(1, 8, 5)],
+  [shape.cone, new T.ConeGeometry(1, 1, 12)],
+  [shape.pole, new T.CylinderGeometry(1, 1, 1, 10)],
+  [shape.disc, new T.CylinderGeometry(1, 1, 1, 32)],
+  [shape.ring, new T.TorusGeometry(1, 0.16, 6, 16)],
+]);
 const dummy = new T.Object3D();
 export function part(
   list,
@@ -284,6 +294,7 @@ export function part(
   dummy.scale.set(sx, sy, sz);
   dummy.rotation.set(rx, ry, rz);
   dummy.updateMatrix();
+  if (lighter.has(geo) && Math.max(Math.abs(sx), Math.abs(sy), Math.abs(sz)) <= 1.5) geo = lighter.get(geo);
   let g = geo.index ? geo.toNonIndexed() : geo.clone();
   g.applyMatrix4(dummy.matrix);
   let source = g.getAttribute("color"),
@@ -301,6 +312,27 @@ export function part(
   for (let i = 0; i < colors.length; i += 3) tint.toArray(colors, i);
   g.setAttribute("color", new T.BufferAttribute(colors, 3));
   list.push(g);
+}
+// 칠할 장면을 한 덩어리 대신 size m 칸으로 나눠 합친다: 화면 밖 칸은 그리지 않는다(모양은 같다). 32m는 그리기 호출이 너무 늘어 64m.
+export function mergeMesh(list, mat, size = 64) {
+  const cells = new Map(), box = new T.Box3(), c = new T.Vector3();
+  for (const g of list) {
+    box.setFromBufferAttribute(g.attributes.position).getCenter(c);
+    const key = Math.floor(c.x / size) + "," + Math.floor(c.z / size);
+    (cells.get(key) ?? cells.set(key, []).get(key)).push(g);
+  }
+  const group = new T.Group();
+  for (const part of cells.values()) {
+    // 첫 프레임은 화면 밖 칸도 그려 GPU에 미리 올린다(장 끝 컷신 카메라가 처음 보는 칸을 올리느라 멈추지 않게).
+    const mesh = new T.Mesh(merge(part), mat);
+    mesh.frustumCulled = false;
+    mesh.onAfterRender = () => {
+      mesh.frustumCulled = true;
+      delete mesh.onAfterRender;
+    };
+    group.add(mesh);
+  }
+  return group;
 }
 export function merge(list) {
   let g = mergeGeometries(list);

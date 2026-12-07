@@ -1,5 +1,5 @@
 import * as T from "three";
-import { part, merge, material, shape as g, rng, uni } from "./art.js";
+import { part, merge, mergeMesh, material, shape as g, rng, uni } from "./art.js";
 import { paperPine, paperRidges } from "./popup.js";
 import { loadHomes } from "./assets.js";
 import { pinecone, lantern, treeSpirit } from "./spirits.js";
@@ -862,7 +862,7 @@ export async function buildForest(scene) {
   paperRidges(bp, random, 1.6);
   dawnSky(scene);
 
-  scene.add(new T.Mesh(merge(solid), material()), new T.Mesh(merge(far), material({ BACKDROP: 1 })));
+  scene.add(mergeMesh(solid, material()), new T.Mesh(merge(far), material({ BACKDROP: 1 })));
   return {
     obstacles,
     spawn,

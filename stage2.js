@@ -1,5 +1,5 @@
 ﻿import * as T from "three";
-import { part, merge, material, shape as g, rng, uni } from "./art.js";
+import { part, merge, mergeMesh, material, shape as g, rng, uni } from "./art.js";
 import { paperPine, paperRidges } from "./popup.js";
 import { loadHomes } from "./assets.js";
 import { lantern, cookie, giftBox } from "./spirits.js";
@@ -845,7 +845,7 @@ export async function buildVillage(scene, night = false) {
   }
   if (!night) noonSky(scene);
 
-  scene.add(new T.Mesh(merge(solid), material()), new T.Mesh(merge(far), material({ BACKDROP: 1 })));
+  scene.add(mergeMesh(solid, material()), new T.Mesh(merge(far), material({ BACKDROP: 1 })));
   if (glowing.length) scene.add(new T.Mesh(merge(glowing), material({ LIGHT: 1 })));
   return {
     obstacles,
