@@ -31,7 +31,8 @@ const arg = (k, d) => {
 };
 const ROOMS = +arg("rooms", 1),
   PER = +arg("per", 30),
-  SECS = +arg("secs", 0),
+  LAP = +arg("lap", 0), // 성능 시험 방(서버 BENCH): 장마다 LAP초 놀고 선생님 봇이 「남은 곳 채우기」로 넘긴다. 3장은 채운 뒤 보스와 LAP초 더 싸운다
+  SECS = +arg("secs", 0) || LAP,
   ADDR = arg("url", "ws://127.0.0.1:5179/ws"),
   PASS = arg("pass", "dev"),
   HUMAN = process.argv.includes("--human"),
@@ -448,6 +449,15 @@ async function runRoom(r) {
     continue;
   }
   if (!teacher) break;
+  if (LAP && !flow.clear && !ch.lapFill && !ch.purifyAt) {
+    ch.lapFill = true;
+    json(teacher, { t: "fill" });
+    if (C.n === 3) {
+      for (let k = 0; k < 900 && phase !== "boss"; k++) await sleep(100); // 채우면 보스 등장 컷신 뒤 보스전
+      continue;
+    }
+    for (let k = 0; k < 600 && !flow.clear; k++) await sleep(100);
+  }
   await check();
   if (!flow.clear || C.n >= Math.min(3, TO)) break;
   // 컷신을 넘기고 다음 장 welcome을 기다린다

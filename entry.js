@@ -6,7 +6,8 @@ import { LOOKS, cleanLook, figureLook } from "./protocol.js";
 import { figure } from "./crowd.js";
 import { start } from "./stage.js";
 
-const SEAT = "iceman.seat",
+const BENCH = new URLSearchParams(location.search).has("bench"), // 성능 시험: 서버가 봇 29명 방을 열어 주고 빈 자리에 저절로 앉는다
+  SEAT = BENCH ? "iceman.benchSeat" : "iceman.seat",
   $ = (s, root = document) => root.querySelector(s),
   entry = $("#entry"),
   steps = [...entry.querySelectorAll("section")];
@@ -102,10 +103,12 @@ const net = connect({
   onOpen(n) {
     let s = seat();
     if (s) n.send({ t: "join", code: s.code, token: s.token }); // 재접속: 같은 이름·꾸미기·칠한 상태로
+    else if (BENCH) !game && !loading && (show("wait"), n.send({ t: "bench" }));
     else if (!game && !loading) show("code");
   },
   onState: (st) => ($("#netState") ?? {}).hidden = st === "open", // 수업이 끝나 화면을 비운 뒤에도 끊김 알림이 올 수 있다
   onMessage(m) {
+    if (m.t === "closed" && BENCH) return localStorage.removeItem(SEAT), net.close(), window.benchEnd?.(); // 시험 끝: 화면을 두고 결과 표를 띄운다
     if (m.t === "closed") return ended("수업이 끝났어요. 함께해 줘서 고마워요!");
     if (m.t === "replaced") return ended("다른 창에서 같은 이름으로 들어왔어요. 이 창은 닫아도 돼요.", false);
     if (game && m.t === "error") return ["nocode", "stale"].includes(m.why) && ended("수업이 끝났어요. 함께해 줘서 고마워요!"); // 다시 붙을 때 방이 없어졌다
@@ -120,6 +123,11 @@ const net = connect({
 });
 
 function entryMessage(m) {
+  if (BENCH && m.t === "benchRoom") return net.send({ t: "join", code: m.code });
+  if (BENCH && m.t === "roster") return net.send({ t: "pick", id: m.taken.lastIndexOf(false), look });
+  if (BENCH && m.t === "error" && ["nocode", "stale", "locked", "full"].includes(m.why)) return localStorage.removeItem(SEAT), net.send({ t: "bench" }); // 지난 시험의 표가 낡았다
+  if (BENCH && m.t === "error" && ["busy", "nobench"].includes(m.why))
+    return ended(m.why === "busy" ? "수업 중이거나 다른 기기가 성능 시험 중이에요. 15분쯤 뒤에 다시 열어 주세요." : "이 서버에서는 30명 성능 시험을 할 수 없어요.", false);
   if (m.t === "error") {
     if (seat() && ["nocode", "stale", "locked", "full"].includes(m.why)) localStorage.removeItem(SEAT); // 방이 끝났거나 표가 낡았다
     return show(m.why === "taken" ? "names" : "code", ERRORS[m.why] ?? "");

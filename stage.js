@@ -453,7 +453,7 @@ export async function start({ online = null, watch = false } = {}) {
       view: () => theEnd?.view(), cover: () => coverCamera, endingDispose: () => theEnd?.dispose() };
     game.quality(TIERS[quality.tier()]);
     settings(game.settings());
-    Object.assign(window.lab, { paint: game, input, world, room, learn: ch.learn, cut, countdown: night && startCountdown, ending: () => theEnd && { ...theEnd.info(), t: cut.time(), view: theEnd.view() ? "desk" : "village" }, ceremony: night && (() => ({ ...nightState, now: now(), star: ceremony.star(), reach: uni.goldenReach.value })) });
+    Object.assign(window.lab, { chId: id, paint: game, input, world, room, learn: ch.learn, cut, countdown: night && startCountdown, ending: () => theEnd && { ...theEnd.info(), t: cut.time(), view: theEnd.view() ? "desk" : "village" }, ceremony: night && (() => ({ ...nightState, now: now(), star: ceremony.star(), reach: uni.goldenReach.value })) });
     last = performance.now();
     quality.reset();
   }
@@ -582,12 +582,14 @@ export async function start({ online = null, watch = false } = {}) {
     }
     // 컷신 중에는 카메라를 재생기가 잡고, 걷기·조준·카메라 끌기는 쉰다(칠하기 번짐·정령·다른 학생은 계속 돈다)
     if (ch.cut.active() || game.hud.state() === "cutscene") {
+      const c0 = performance.now();
       game.update(dt);
       ch.spirits?.update(dt, { x: px, z: pz, quiet: true }); // 컷신 중에는 정령이 새로 말을 걸지 않는다(자막만)
       ch.room?.update(dt, { x: px, z: pz, yaw: player.rotation.y, pitch: 0, act: 0 });
       uni.clock.value = time;
       ch.cut.update();
       wash(ch.pro?.view() ?? scene, camera); // 프롤로그는 책상·왕국 장면을 따로 그린다
+      if (window.lab?.rec) lab.rec.push({ dt: raw, update: performance.now() - c0, render: 0 }); // 성능 시험: 컷신도 잰다(CPU는 합쳐서)
       return;
     }
     // 키보드는 걷기 3, Shift 달리기 5. 조이스틱은 민 만큼 0~4(첫 값, M0 시험에서 정함).
@@ -642,7 +644,11 @@ export async function start({ online = null, watch = false } = {}) {
     const view = clearCamera(world, game.core, aimed);
     view.updateMatrixWorld();
     let t2 = performance.now();
+    // 좁은 곳에 끼어 카메라가 내 눈사람 몸 안까지 당겨지면 이 화면에서만 내 눈사람을 숨긴다(1인칭처럼 보인다)
+    const inside = Math.hypot(view.position.x - player.position.x, view.position.y - player.position.y - .9, view.position.z - player.position.z) < .85;
+    if (inside) player.visible = false;
     wash(scene, view);
+    if (inside) player.visible = true;
     // 시험용(M0): lab.rec가 배열이면 프레임마다 부분별 ms를 쌓는다. render에는 격자 GPU 업로드가 들어 있다.
     if (window.lab?.rec) lab.rec.push({ dt: raw, update: t1 - t0, render: performance.now() - t2, ...game.prof() });
   }
@@ -681,7 +687,7 @@ export async function start({ online = null, watch = false } = {}) {
   await (loading = load(online?.welcome.chapter ?? (preview || endTest ? 4 : +params.get("ch") || 1)));
   frameId = requestAnimationFrame(frame);
   if (cam) cam.showHelp();
-  if (!online && params.has("bench")) import("./bench.js").then((m) => m.run(window.lab)); // 크롬북 성능 시험(M8)
+  if (params.has("bench") && !watch) import("./bench.js").then((m) => (online ? m.runRoom : m.run)(window.lab)); // 크롬북 성능 시험(M8): 혼자 / 봇 29명 방
 
   // 장 넘어가기(PRD 13장 8~9): 다음 장 삽화(책)를 띄운 채 지금 장을 지우고 새 장을 지은 뒤, 책장 속으로 들어가며 삽화가 걷힌다.
   // 방에서는 서버가 새 장 welcome을 보내면(장 번호가 다르면) 바꾸고, 그동안 온 메시지(스냅숏 등)는 모았다가 새 장에 넘긴다.

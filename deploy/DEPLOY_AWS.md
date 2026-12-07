@@ -1,10 +1,11 @@
 # AWS 배포 절차 (우리가 되찾은 크리스마스)
 
-주소: https://iceman.43-200-53-244.nip.io/ (학생 `/play.html`, 선생님 `/teacher.html`, 크롬북 성능 시험 `/stage.html?bench&ch=1`)
+주소: https://iceman.43-200-53-244.nip.io/ (학생 `/play.html`, 선생님 `/teacher.html`, 크롬북 성능 시험: 혼자 `/stage.html?bench&ch=1`, 30명 방 `/play.html?bench`)
 서버: AWS 서울 Lightsail `camp-jelly-2gb`(43.200.53.244)의 `/opt/iceman`. 캠프젤리·캠프 페인트·호수·도서와 함께 쓴다.
 
-- 컨테이너 하나(`iceman`, 메모리 220MB·CPU 0.6 상한)가 화면 파일과 방 서버(5179, 웹소켓 `/ws`)를 함께 맡는다.
+- 컨테이너 하나(`iceman`, 메모리 400MB·CPU 0.6 상한. 400MB는 30명 성능 시험 봇 프로세스 몫이 들어 있다)가 화면 파일과 방 서버(5179, 웹소켓 `/ws`)를 함께 맡는다.
 - 공유 프록시(`camp-jelly-proxy-1`)가 `camp-jelly_default` 망에서 `iceman:5179`로 넘겨 준다(`encode zstd gzip`).
+- 30명 성능 시험(`BENCH=1`, compose의 environment): 수업 방이 없을 때만, 한 번에 하나, 20분 상한. 끄려면 `BENCH=0`으로 바꿔 다시 배포한다.
 - 선생님 비밀번호 해시는 `/opt/iceman/private/secret.json`(컨테이너 `/private`, 읽기 전용). 없으면 방을 만들 수 없고 혼자 놀기·성능 시험만 된다.
 
 ## 1. 패키지 만들기

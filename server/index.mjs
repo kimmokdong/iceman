@@ -6,7 +6,8 @@ import http from "node:http";
 import { readFileSync, existsSync, statSync, createReadStream } from "node:fs";
 import { extname, join, normalize, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { scryptSync, timingSafeEqual, randomInt } from "node:crypto";
+import { scryptSync, timingSafeEqual, randomInt, randomBytes } from "node:crypto";
+import { spawn } from "node:child_process";
 import { WebSocketServer } from "ws";
 import { parseBake } from "../paintcore.js";
 import * as P from "../protocol.js";
@@ -31,10 +32,34 @@ const secretFile = process.env.SECRET_FILE || join(ROOT, "server/secret.json"), 
 if (!secret) console.warn(process.env.NODE_ENV === "production" ? "secret.json이 없어 방을 만들 수 없습니다." : "secret.json이 없어 개발용 교사 비밀번호 dev를 씁니다.");
 function passOk(pass) {
   if (typeof pass !== "string" || pass.length > 100) return false;
+  if (benchPass && pass === benchPass) return true;
   if (!secret) return process.env.NODE_ENV !== "production" && pass === "dev";
   let a = scryptSync(pass, Buffer.from(secret.salt, "hex"), 32),
     b = Buffer.from(secret.hash, "hex");
   return a.length === b.length && timingSafeEqual(a, b);
+}
+// ── 30명 성능 시험(BENCH=1일 때만, M8): play.html?bench 가 {t:"bench"}를 보내면 봇 29명 방(tools/bots.mjs)을 열고 번호를 알려 준다.
+// 한 번에 하나, 20분이면 끈다. 봇은 이 서버에 127.0.0.1로 붙고, 서버가 정한 일회용 비밀번호로 방을 만든다.
+const benchPass = process.env.BENCH === "1" ? randomBytes(16).toString("hex") : null;
+let bench = null;
+function startBench(send) {
+  const child = spawn(process.execPath, ["--max-old-space-size=96", join(ROOT, "tools/bots.mjs"), "--per", "29", "--spare", "1", "--human", "--to", "3", "--lap", process.env.BENCH_LAP || "180", "--url", `ws://127.0.0.1:${PORT}/ws`, "--pass", benchPass], { stdio: ["ignore", "ignore", "pipe"] });
+  const stop = setTimeout(() => child.kill(), 20 * 60000);
+  let told = false, buf = "";
+  child.stderr.on("data", (d) => {
+    process.stderr.write(d);
+    if (told) return;
+    const m = /방 (\d{4})/.exec((buf += d));
+    if (m) (told = true), send({ t: "benchRoom", code: m[1] });
+  });
+  child.on("exit", (c) => {
+    clearTimeout(stop);
+    bench = null;
+    if (!told) send({ t: "error", why: "nobench" });
+    console.log(`성능 시험 봇 끝남 (${c})`);
+  });
+  console.log("성능 시험 봇 시작");
+  return child;
 }
 // 잇달아 5번 틀리면 그 주소는 1분 기다린다.
 const fails = new Map();
@@ -152,6 +177,11 @@ function onConnection(ws, req) {
         me.teacher = true;
         return room.attachTeacher(ws);
       }
+      case "bench":
+        if (!benchPass) return send({ t: "error", why: "nobench" });
+        if (bench || rooms.size) return send({ t: "error", why: "busy" }); // 수업 방이 열려 있으면 하지 않는다(봇이 서버 CPU·메모리를 나눠 쓴다)
+        bench = startBench(send);
+        return;
       // 선생님: 다시 붙기(탭을 닫았다 열어도 방은 그대로)
       case "teacher": {
         let room = typeof m.code === "string" && rooms.get(m.code);

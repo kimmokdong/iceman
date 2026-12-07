@@ -21,6 +21,7 @@ mkdir -p "$OUTDIR/app/public"
 cp package.json package-lock.json ./*.js "$OUTDIR/app/"
 cp -r server dist "$OUTDIR/app/"
 cp -r public/chapters "$OUTDIR/app/public/"
+mkdir -p "$OUTDIR/app/tools" && cp tools/bots.mjs "$OUTDIR/app/tools/" # 30명 성능 시험 봇(서버 BENCH=1)
 rm -f "$OUTDIR/app/server/secret.json"
 tar --force-local -czf "$OUT" -C "$OUTDIR" .
 cd "$ROOT/output"
