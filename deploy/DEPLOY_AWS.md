@@ -1,6 +1,6 @@
 # AWS 배포 절차 (우리가 되찾은 크리스마스)
 
-주소: https://iceman.43-200-53-244.nip.io/ (학생 `/play.html`, 선생님 `/teacher.html`, 크롬북 성능 시험: 혼자 `/stage.html?bench&ch=1`. 30명 방 `/play.html?bench`는 지금 꺼 둠)
+주소: https://iceman.43-200-53-244.nip.io/ (맨 앞 주소 = 선생님 시작 메뉴 `/teacher.html`, 학생 `/play.html`, 예전 연구 화면 `/plaza.html`, 크롬북 성능 시험: 혼자 `/stage.html?bench&ch=1`. 30명 방 `/play.html?bench`는 지금 꺼 둠)
 서버: AWS 서울 Lightsail `camp-jelly-2gb`(43.200.53.244)의 `/opt/iceman`. 캠프젤리·캠프 페인트·호수·도서와 함께 쓴다.
 
 - 컨테이너 하나(`iceman`, 메모리 220MB·CPU 0.6 상한)가 화면 파일과 방 서버(5179, 웹소켓 `/ws`)를 함께 맡는다.
@@ -37,3 +37,4 @@ bash iceman-deploy.sh <커밋> <sha256> 2>&1 | tee iceman-<커밋>.log; echo EXI
 - 2026-12-07 「최저」 단계 없앤 판 배포 `c124da5`. 업로드 중 조각 하나가 Too Many Requests로 실패해 다시 올림. `DEPLOYED=c124da5`, `ACCESS_RESTORED`, `EXIT=0`. 배포 뒤 book·camp-jelly·camp-paint·nature·iceman 200, book-preview 302.
 - 2026-12-07 실제 운영 배포 `ca7d375`(선생님 시험 모드, 30명 성능 시험 끔 `BENCH=0`, 메모리 220MB) + `--setpass`로 선생님 비밀번호를 정함(사용자가 CloudShell에서 직접 입력, `SECRET_SET`). 첫 시도는 두 번 입력이 달라 서버 접속 전에 EXIT=2. `DEPLOYED=ca7d375`, `ACCESS_RESTORED`, `EXIT=0`. 배포 뒤 book·camp-jelly·camp-paint·nature·iceman 200, book-preview 302. `/play.html?bench`는 「할 수 없어요」 안내, 선생님 화면에 시험 모드 체크 상자 확인.
 - 2026-12-07 대기방 개편(시작 메뉴·닉네임 입장·QR·링크 복사·내보내기) + 미니맵 `50b7433`. 업로드 중 조각 하나가 Too Many Requests로 실패해 다시 올림. 첫 실행은 게임 접속 1개로 EXIT=8(교체 전 멈춤, 포트 복원). 사용자가 탭을 닫은 뒤 재실행 → `DEPLOYED=50b7433`, `ACCESS_RESTORED`, `EXIT=0`. 배포 뒤 book·camp-jelly·camp-paint·nature·iceman 200, book-preview 302. 실제 주소 선생님 화면에 「수업 방 만들기」·「혼자 해 보기」·「링크 복사」, 화면 묶음에 미니맵 확인.
+- 2026-12-07 맨 앞 주소를 시작 메뉴로 `79ef513`(별빛 광장 연구 화면은 `/plaza.html`). 조각 하나가 다시 실패해 다시 올림. `DEPLOYED=79ef513`, `ACCESS_RESTORED`, `EXIT=0`. 배포 뒤 book·camp-jelly·camp-paint·nature·iceman 200, book-preview 302. 실제 주소 `/`는 선생님 화면, `/plaza.html`은 별빛 광장, `/play.html` 200.
