@@ -263,7 +263,8 @@ const server = http.createServer((req, res) => {
     return res.end();
   }
   if (path === "/health") return res.end("ok");
-  let file = normalize(join(DIST, path === "/" ? "index.html" : path));
+  // 맨 앞 주소는 시작 메뉴(teacher.html). 예전 연구 화면은 /plaza.html
+  let file = normalize(join(DIST, path === "/" ? "teacher.html" : path));
   let stat = file.startsWith(DIST + sep) && existsSync(file) ? statSync(file) : null;
   if (!stat?.isFile()) {
     res.writeHead(404);
