@@ -1,0 +1,34 @@
+# AWS 배포 절차 (우리가 되찾은 크리스마스)
+
+주소: https://iceman.43-200-53-244.nip.io/ (학생 `/play.html`, 선생님 `/teacher.html`, 크롬북 성능 시험 `/stage.html?bench&ch=1`)
+서버: AWS 서울 Lightsail `camp-jelly-2gb`(43.200.53.244)의 `/opt/iceman`. 캠프젤리·캠프 페인트·호수·도서와 함께 쓴다.
+
+- 컨테이너 하나(`iceman`, 메모리 220MB·CPU 0.6 상한)가 화면 파일과 방 서버(5179, 웹소켓 `/ws`)를 함께 맡는다.
+- 공유 프록시(`camp-jelly-proxy-1`)가 `camp-jelly_default` 망에서 `iceman:5179`로 넘겨 준다(`encode zstd gzip`).
+- 선생님 비밀번호 해시는 `/opt/iceman/private/secret.json`(컨테이너 `/private`, 읽기 전용). 없으면 방을 만들 수 없고 혼자 놀기·성능 시험만 된다.
+
+## 1. 패키지 만들기
+
+```bash
+bash deploy/pack.sh
+```
+
+커밋된 HEAD만 LF로 풀어 빌드하고 칠하기 결정성(lateSame)을 확인한 뒤 `output/iceman-<커밋>.tar.gz`와 sha256을 낸다(약 20MB).
+Claude in Chrome의 파일 올리기는 한 번에 10MB까지라 `split -b 7000000 -d -a 1 iceman-<커밋>.tar.gz iceman-<커밋>.part`로 나눠 올리고 CloudShell에서 `cat`으로 합친다.
+
+## 2. CloudShell에서 배포
+
+1. 작업 → 파일 업로드로 조각들과 `deploy/cloudshell-deploy.sh`를 **한 번에 하나씩** 올린다. 스크립트는 다른 프로젝트와 이름이 겹치지 않게 `iceman-deploy.sh`로 올린다.
+2. `sha256sum`으로 합친 패키지와 스크립트 해시를 로컬과 맞춘다.
+3. 실행한다.
+
+```bash
+bash iceman-deploy.sh <커밋> <sha256> 2>&1 | tee iceman-<커밋>.log; echo EXIT=${PIPESTATUS[0]}
+# 선생님 비밀번호를 정하거나 바꿀 때: --setpass (CloudShell에서 사용자가 직접 입력한다. 해시만 서버로 간다)
+```
+
+스크립트가 하는 일: 22번 포트를 CloudShell IP에만 잠깐 열기 → 메모리 확인(처음이면 남은 메모리 220MB, 스왑 포함 500MB) → 게임 접속이 있으면 멈춤(EXIT=8) → 백업 뒤 교체, 빌드, 건강 확인(실패하면 되돌림) → 프록시에 주소가 없으면 `--gateway`일 때만, 프록시를 지나는 접속이 0일 때만 한 블록 더해 검증·reload(EXIT=9면 접속이 있어 멈춘 것, `--force`로 무시) → 새 주소와 다른 사이트 응답 확인 → 포트 원래대로(`ACCESS_RESTORED`).
+
+## 기록
+
+- 2026-12-07 첫 배포 `5e259ce`. 첫 시도는 프록시 접속 6개로 EXIT=9(컨테이너만 올라감). 사용자 지시로 `--gateway --force` 재실행 → `DEPLOYED=5e259ce`, `ACCESS_RESTORED`, `EXIT=0`. 배포 뒤 camp-jelly·camp-paint·nature·book 200, book-preview 302. 새 주소에서 웹소켓 응답과 성능 시험 페이지 완주 확인. 선생님 비밀번호는 아직 없다.
