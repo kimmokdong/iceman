@@ -390,6 +390,7 @@ export function paintCore({ min, cells, occ, floorY = () => 0, things: list = []
     occ,
     dirty,
     things,
+    ratio, // 물체 하나의 칠한 정도 0~1(미니맵)
     backdrop,
     zones,
     cell,

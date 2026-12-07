@@ -16,6 +16,7 @@ import { connect } from "./net.js";
 import { testRow, clearTests } from "./testpanel.js";
 import { qualityManager, TIERS } from "./quality.js";
 import { onlineRoom } from "./online.js";
+import { minimap } from "./minimap.js";
 import { shotSeed, figureLook, EMOTES } from "./protocol.js";
 import { spiritLife } from "./spirits.js";
 import { tutorial } from "./tutorial.js";
@@ -444,7 +445,8 @@ export async function start({ online = null, watch = false } = {}) {
       game.hud.state("cutscene");
       controls.enabled = false;
     }
-    ch = { id, scene, world, player, game, input, free, room, spirits, learn, cut, tr, skip, ceremony, nightFrame, pro, closePrologue, leaveCover,
+    const mini = !watch && player && game.core ? minimap({ id, world, game, room, camera, player }) : null; // 1~3장(지도가 있는 장)
+    ch = { id, scene, world, player, game, input, free, room, spirits, learn, cut, tr, skip, ceremony, nightFrame, pro, closePrologue, leaveCover, mini,
       openBook() {
         game.hud.state(enterState);
         game.hud.goal();
@@ -462,6 +464,7 @@ export async function start({ online = null, watch = false } = {}) {
     if (!ch) return;
     quality.chapterEnd();
     ch.room?.dispose();
+    ch.mini?.dispose();
     ch.tr.dispose();
     ch.cut.dispose();
     ch.closePrologue();
