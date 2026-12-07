@@ -4,8 +4,8 @@ export const TIERS = [
   { name: "높음", res: 1, msaa: 4, glow: 1, particles: 1, budget: 4 },
   { name: "보통", res: 0.85, msaa: 2, glow: 0.7, particles: 0.7, budget: 3 },
   { name: "낮음", res: 0.7, msaa: 0, glow: 0.37, particles: 0.4, budget: 2 },
-  { name: "최저", res: 0.6, msaa: 0, glow: 0, particles: 0.25, budget: 2 },
 ];
+// 「최저」(해상도 0.6, 빛 번짐 없음)는 뺐다: 화면이 너무 흐려진다. 크롬북 30명 실측(2026-12-07)에서 낮음으로도 평균 35fps 안팎.
 // shortcut: 외곽선 거리, 군중 LOD, 눈송이 수, 남의 번짐 간단히, 그리기 거리는 장에 군중·눈송이·방이 생길 때 단계표에 잇는다.
 
 // 300e급(작은 화면, 코어 4개 이하, 알려진 저사양 GPU)은 "낮음"에서 시작한다(설계 7-3).
