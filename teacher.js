@@ -3,6 +3,7 @@
 // 축제: 시간 정하기(5분·10분·자유)와 「엔딩」. 엔딩: 건너뛰기(표지로), 단체사진 PNG 내려받기. 학급명은 언제든 바꾼다(표지에 나온다).
 // shortcut: 선생님 화면은 3D를 그리지 않는다. 단체사진은 서버가 정한 자리로 2D 그림을 그리고, 실제 3D 사진과 쪽 그림은 학생 화면 표지의 「사진 내려받기」로 받는다.
 import { connect } from "./net.js";
+import qrcode from "qrcode-generator";
 import { CUTS, PHOTO_CAMERA } from "./cutscenes.js";
 import { clockText, countdown } from "./ceremony.js";
 import { LOOKS } from "./protocol.js";
@@ -149,9 +150,12 @@ room.querySelector("[name=copy]").addEventListener("click", async (e) => {
   e.target.textContent = "복사했어요";
   setTimeout(() => (e.target.textContent = "링크 복사"), 1500);
 });
-// shortcut: QR 그리기는 아직 없다(패키지 설치 허락 대기). drawQr이 비워 두면 링크·방 번호만 보인다.
-function drawQr(box) {
-  box.hidden = true;
+// QR(qrcode-generator): 오류 정정 M, 크기는 주소 길이에 맞춰 저절로. SVG 글자는 라이브러리가 만든 것이고 주소는 우리 주소뿐이다.
+function drawQr(box, url) {
+  const qr = qrcode(0, "M");
+  qr.addData(url);
+  qr.make();
+  box.innerHTML = qr.createSvgTag({ cellSize: 8, margin: 0, scalable: true });
 }
 room.querySelector("[name=watch]").addEventListener("click", () => window.open("./stage.html?watch=room", "_blank", "noopener"));
 room.querySelector("[name=lock]").addEventListener("click", () => net.send({ t: "lock", v: !state.locked }));

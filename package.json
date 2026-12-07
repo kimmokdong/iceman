@@ -12,6 +12,7 @@
     "bots": "node tools/bots.mjs"
   },
   "dependencies": {
+    "qrcode-generator": "^2.0.4",
     "three": "0.180.0",
     "ws": "^8.23.1"
   },
