@@ -34,3 +34,4 @@ bash iceman-deploy.sh <커밋> <sha256> 2>&1 | tee iceman-<커밋>.log; echo EXI
 
 - 2026-12-07 첫 배포 `5e259ce`. 첫 시도는 프록시 접속 6개로 EXIT=9(컨테이너만 올라감). 사용자 지시로 `--gateway --force` 재실행 → `DEPLOYED=5e259ce`, `ACCESS_RESTORED`, `EXIT=0`. 배포 뒤 camp-jelly·camp-paint·nature·book 200, book-preview 302. 새 주소에서 웹소켓 응답과 성능 시험 페이지 완주 확인. 선생님 비밀번호는 아직 없다.
 - 2026-12-07 30명 방 성능 시험 배포 `d64a891`(`BENCH=1`, 메모리 상한 400MB). `DEPLOYED=d64a891`, `ACCESS_RESTORED`, `EXIT=0`. 배포 뒤 book·camp-jelly·camp-paint·nature·iceman 200. 실제 주소 `/play.html?bench`에서 「함께 30명」 확인.
+- 2026-12-07 「최저」 단계 없앤 판 배포 `c124da5`. 업로드 중 조각 하나가 Too Many Requests로 실패해 다시 올림. `DEPLOYED=c124da5`, `ACCESS_RESTORED`, `EXIT=0`. 배포 뒤 book·camp-jelly·camp-paint·nature·iceman 200, book-preview 302.
