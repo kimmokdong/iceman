@@ -33,6 +33,8 @@ function credit(seat, now) {
   return seat.credit;
 }
 
+const newSeat = (id, name) => ({ id, name, token: null, look: null, ws: null, x: 0, z: 0, yaw: Math.PI, pitch: 0, act: 0, ammo: L.start, lastNo: 0, credit: BURST, creditAt: 0, starve: 0 });
+
 export class Room {
   constructor({ code, cls, names, bakes, onEmpty }) {
     this.code = code;
@@ -47,7 +49,7 @@ export class Room {
     this.countAt = null;
     this.festivalEnd = null; // 선생님이 정한 축제 끝 시각(서버 ms). 「자유」면 null
     this.paused = false;
-    this.seats = names.map((name, id) => ({ id, name, token: null, look: null, ws: null, x: 0, z: 0, yaw: Math.PI, pitch: 0, act: 0, ammo: L.start, lastNo: 0, credit: BURST, creditAt: 0, starve: 0 }));
+    this.seats = names.map((name, id) => newSeat(id, name));
     this.bakes = bakes; // 장 번호 → 구운 표면 격자
     this.drops = Array.from({ length: MAX_DROPS + P.BONUS + P.SPIRIT_SLOTS }, (_, i) => ({ x: 0, z: 0, on: false, wait: 0, bonus: i >= MAX_DROPS }));
     this.setChapter(1);
@@ -291,13 +293,24 @@ export class Room {
       this.send(ws, { t: "error", why: seat.token ? "taken" : "locked" });
       return this.join(ws, null); // 그사이 남이 골랐으면 명단을 다시 보여 준다
     }
+    this.claim(seat, look);
+    return this.enter(ws, seat);
+  }
+  claim(seat, look) {
     seat.token = randomBytes(16).toString("hex");
     seat.look = P.cleanLook(look);
     if (this.phase === "ending" || this.phase === "ended") this.seatPhoto(true); // 엔딩 중에 새로 들어옴: 사진 자리를 다시 나눈다
     else if (this.n === 4) Object.assign(seat, plazaSeat(seat.id, this.seats.length));
     else this.spawnAt(seat);
     seat.ammo = L.start;
-    return this.enter(ws, seat);
+  }
+  // 선생님 시험 모드: 명단 밖 「선생님」 자리를 하나 만들고 그 표를 돌려준다. 선생님 화면이 새 탭(학생 화면)을 이 표로 연다.
+  trySeat() {
+    let seat = this.seats.find((s) => s.trial);
+    if (!seat) this.seats.push((seat = Object.assign(newSeat(this.seats.length, "선생님"), { trial: true })));
+    if (!seat.token) this.claim(seat, {});
+    this.teacherDirty = true;
+    return seat.token;
   }
   enter(ws, seat) {
     if (seat.ws && seat.ws !== ws) this.send(seat.ws, { t: "replaced" }), seat.ws.close(); // 같은 이름은 연결 하나

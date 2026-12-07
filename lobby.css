@@ -17,7 +17,7 @@ button.big.on { background: #8d7ea0; color: #fff; }
 
 /* 선생님: 방 화면 */
 #room { min-height: 100vh; display: grid; grid-template-rows: auto auto 1fr auto; gap: 16px; padding: 0 24px 24px; }
-#room[hidden] { display: none; }
+#room[hidden], #create[hidden] { display: none; }
 .bar { display: flex; align-items: center; gap: 16px; padding: 16px 0; font-size: 20px; }
 .bar .title { flex: 1; }
 .bar .online { padding: 6px 14px; border-radius: 999px; background: var(--paper); font-weight: 700; }
@@ -55,6 +55,9 @@ button.big.on { background: #8d7ea0; color: #fff; }
 .roster li.on { background: var(--paper); color: var(--ink); font-weight: 800; box-shadow: 0 2px 8px rgba(40, 30, 50, 0.15); }
 .roster li.lost { color: #8a4a55; text-decoration: line-through dotted; }
 .buttons { display: flex; gap: 16px; justify-content: center; }
+.buttons .trial { display: flex; align-items: center; gap: 8px; font-size: 18px; font-weight: 700; cursor: pointer; }
+.buttons .trial[hidden] { display: none; }
+.buttons .trial input { width: 24px; height: 24px; }
 
 /* 학생 입장 화면(게임 위에 덮는다) */
 #entry { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; overflow: auto; background: linear-gradient(#34486e 0%, #9290b3 45%, #ebc8bb 100%); }

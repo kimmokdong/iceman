@@ -211,6 +211,8 @@ function onConnection(ws, req) {
       case "festivalTime":
       case "ending":
         return me.teacher && me.room?.teacherMessage(m);
+      case "try": // 선생님 시험 모드(혼자 해 보기)
+        return me.teacher && me.room && send({ t: "try", code: me.room.code, token: me.room.trySeat() });
       case "cls":
         return me.teacher && me.room?.setCls(clean(m.v) || "우리 반");
       case "close":

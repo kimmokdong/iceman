@@ -40,6 +40,12 @@ const net = connect({
       localStorage.removeItem(SAVED);
       return show(null);
     }
+    if (m.t === "try") {
+      localStorage.setItem("iceman.seat", JSON.stringify({ code: m.code, token: m.token })); // 학생 화면(entry.js)이 이 표로 「선생님」 자리에 들어온다
+      if (trialTab && !trialTab.closed) trialTab.location.href = "./play.html";
+      else alert("새 탭이 막혔어요. 주소창에 play.html 을 열면 선생님 자리로 들어가요.");
+      return;
+    }
     if (m.t === "replaced") return (document.body.innerHTML = "<p class='card'>다른 창에서 이 방을 열었어요. 이 창은 닫아도 돼요.</p>");
     if (m.t === "error") {
       if (m.why === "nocode") localStorage.removeItem(SAVED), show(null);
@@ -113,10 +119,19 @@ function show(m) {
   room.querySelector("[name=lock]").textContent = m.locked ? "입장 잠금 풀기" : "입장 잠금";
   room.querySelector("[name=lock]").classList.toggle("on", m.locked);
   room.querySelector("[name=pause]").textContent = m.paused ? "재개" : "일시정지";
+  room.querySelector(".trial").hidden = m.phase !== "wait";
 }
 room.querySelector("[name=watch]").addEventListener("click", () => window.open("./stage.html?watch=room", "_blank", "noopener"));
 room.querySelector("[name=lock]").addEventListener("click", () => net.send({ t: "lock", v: !state.locked }));
-room.querySelector("[name=start]").addEventListener("click", () => net.send({ t: "start" }));
+// 시험 모드: 명단 밖 「선생님」 자리로 새 탭(학생 화면)을 열고 시작한다. 팝업 막힘을 피하려고 누른 순간 빈 탭부터 연다.
+let trialTab = null;
+room.querySelector("[name=start]").addEventListener("click", () => {
+  if (room.querySelector("[name=trial]").checked) {
+    trialTab = window.open("about:blank", "_blank");
+    net.send({ t: "try" });
+  }
+  net.send({ t: "start" });
+});
 room.querySelector("[name=pause]").addEventListener("click", () => net.send({ t: "pause", v: !state.paused }));
 room.querySelector("[name=help]").addEventListener("click", () => net.send({ t: "help" }));
 room.querySelector("[name=fill]").addEventListener("click", () => {
