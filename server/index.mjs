@@ -26,7 +26,7 @@ for (let n = 1; existsSync(join(ROOT, `public/chapters/ch${n}.bake.bin`)); n++) 
 
 // ── 교사 비밀번호(설계 10장): server/secret.json(소스에 넣지 않음)에 scrypt 해시. node server/setpass.mjs 로 만든다.
 // 파일이 없으면 개발용으로만 "dev"를 받고, 배포(NODE_ENV=production)에서는 방을 만들 수 없다.
-const secretFile = join(ROOT, "server/secret.json"),
+const secretFile = process.env.SECRET_FILE || join(ROOT, "server/secret.json"), // 배포는 컨테이너 밖 파일(SECRET_FILE)
   secret = existsSync(secretFile) ? JSON.parse(readFileSync(secretFile, "utf8")) : null;
 if (!secret) console.warn(process.env.NODE_ENV === "production" ? "secret.json이 없어 방을 만들 수 없습니다." : "secret.json이 없어 개발용 교사 비밀번호 dev를 씁니다.");
 function passOk(pass) {

@@ -681,6 +681,7 @@ export async function start({ online = null, watch = false } = {}) {
   await (loading = load(online?.welcome.chapter ?? (preview || endTest ? 4 : +params.get("ch") || 1)));
   frameId = requestAnimationFrame(frame);
   if (cam) cam.showHelp();
+  if (!online && params.has("bench")) import("./bench.js").then((m) => m.run(window.lab)); // 크롬북 성능 시험(M8)
 
   // 장 넘어가기(PRD 13장 8~9): 다음 장 삽화(책)를 띄운 채 지금 장을 지우고 새 장을 지은 뒤, 책장 속으로 들어가며 삽화가 걷힌다.
   // 방에서는 서버가 새 장 welcome을 보내면(장 번호가 다르면) 바꾸고, 그동안 온 메시지(스냅숏 등)는 모았다가 새 장에 넘긴다.
