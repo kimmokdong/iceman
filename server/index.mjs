@@ -108,6 +108,9 @@ const clean = (s) =>
     .trim()
     .slice(0, L.name);
 
+// 학생 닉네임: 한글·영문·숫자·띄어쓰기만 8자까지(이모지·기호를 막는다). 이상한 이름은 선생님이 대기방에서 내보낸다.
+const nick = (s) => clean(s).replace(/[^가-힣ㄱ-ㅎㅏ-ㅣa-zA-Z0-9 ]/g, "").replace(/\s+/g, " ").trim().slice(0, 8);
+
 // ── 연결 ──
 function onConnection(ws, req) {
   const ip = clientIp(req),
@@ -167,12 +170,10 @@ function onConnection(ws, req) {
         fails.delete(ip);
         if (me.teacher) return; // 이미 방을 연 연결(만들기를 두 번 누름)
         if (rooms.size >= L.rooms) return send({ t: "error", why: "rooms" });
-        let names = (Array.isArray(m.names) ? m.names : []).map(clean).filter(Boolean).slice(0, L.students);
-        if (!names.length) return send({ t: "error", why: "names" });
         leave();
-        let room = new Room({ code: newCode(), cls: clean(m.cls) || "우리 반", names, bakes, onEmpty: removeRoom });
+        let room = new Room({ code: newCode(), cls: clean(m.cls) || "우리 반", bakes, onEmpty: removeRoom });
         rooms.set(room.code, room);
-        console.log(`방 ${room.code} 열림 (학생 ${names.length}명, 방 ${rooms.size}개)`);
+        console.log(`방 ${room.code} 열림 (방 ${rooms.size}개)`);
         me.room = room;
         me.teacher = true;
         return room.attachTeacher(ws);
@@ -213,6 +214,8 @@ function onConnection(ws, req) {
         return me.teacher && me.room?.teacherMessage(m);
       case "try": // 선생님 시험 모드(혼자 해 보기)
         return me.teacher && me.room && send({ t: "try", code: me.room.code, token: me.room.trySeat() });
+      case "kick":
+        return me.teacher && me.room?.kick(m.i);
       case "cls":
         return me.teacher && me.room?.setCls(clean(m.v) || "우리 반");
       case "close":
@@ -232,7 +235,11 @@ function onConnection(ws, req) {
       }
       case "pick":
         if (!me.room || me.seat || me.teacher) return;
-        me.seat = me.room.pick(ws, m.id, m.look) || null;
+        {
+          const name = nick(m.name);
+          if (!name) return send({ t: "error", why: "name" });
+          me.seat = me.room.pick(ws, name, m.look) || null;
+        }
         return;
       case "shot":
         return me.seat && me.room.shot(me.seat, m.no, m.cell, m.mob, m.orb, m.rescue);

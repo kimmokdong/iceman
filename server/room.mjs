@@ -36,7 +36,7 @@ function credit(seat, now) {
 const newSeat = (id, name) => ({ id, name, token: null, look: null, ws: null, x: 0, z: 0, yaw: Math.PI, pitch: 0, act: 0, ammo: L.start, lastNo: 0, credit: BURST, creditAt: 0, starve: 0 });
 
 export class Room {
-  constructor({ code, cls, names, bakes, onEmpty }) {
+  constructor({ code, cls, bakes, onEmpty }) {
     this.code = code;
     this.cls = cls;
     this.seed = randomInt(1, 2 ** 31);
@@ -49,7 +49,7 @@ export class Room {
     this.countAt = null;
     this.festivalEnd = null; // 선생님이 정한 축제 끝 시각(서버 ms). 「자유」면 null
     this.paused = false;
-    this.seats = names.map((name, id) => newSeat(id, name));
+    this.seats = []; // 학생이 닉네임을 치고 들어올 때마다 하나씩 늘어난다(내보낸 자리는 gone으로 남아 번호가 겹치지 않는다)
     this.bakes = bakes; // 장 번호 → 구운 표면 격자
     this.drops = Array.from({ length: MAX_DROPS + P.BONUS + P.SPIRIT_SLOTS }, (_, i) => ({ x: 0, z: 0, on: false, wait: 0, bonus: i >= MAX_DROPS }));
     this.setChapter(1);
@@ -215,7 +215,7 @@ export class Room {
       code: this.code,
       token: this.teacherToken,
       cls: this.cls,
-      names: this.seats.map((s) => s.name),
+      names: this.seats.map((s) => (s.gone ? null : s.name)), // 내보낸 자리는 null
       taken: this.seats.map((s) => !!s.token),
       online: this.seats.map((s) => !!s.ws),
       locked: this.locked,
@@ -281,20 +281,36 @@ export class Room {
     let seat = token && this.seats.find((s) => s.token === token);
     if (seat) return this.enter(ws, seat);
     if (token) return this.send(ws, { t: "error", why: "stale" }); // 같은 번호의 다른(새) 방: 남의 반 명단을 보여 주지 않는다
-    if (this.locked) return this.send(ws, { t: "error", why: "locked" });
-    if (this.seats.every((s) => s.token)) return this.send(ws, { t: "error", why: "full" });
-    this.send(ws, { t: "roster", code: this.code, cls: this.cls, names: this.seats.map((s) => s.name), taken: this.seats.map((s) => !!s.token) });
+    const why = this.cantJoin();
+    if (why) return this.send(ws, { t: "error", why });
+    this.send(ws, { t: "ask", code: this.code, cls: this.cls }); // 닉네임을 치게 한다
     return null;
   }
-  pick(ws, id, look) {
-    let seat = this.seats[id];
-    if (!Number.isInteger(id) || !seat) return this.send(ws, { t: "error", why: "bad" });
-    if (seat.token || this.locked) {
-      this.send(ws, { t: "error", why: seat.token ? "taken" : "locked" });
-      return this.join(ws, null); // 그사이 남이 골랐으면 명단을 다시 보여 준다
-    }
+  cantJoin() {
+    if (this.locked) return "locked";
+    if (this.seats.filter((s) => s.token && !s.trial).length >= L.students || this.seats.length >= 120) return "full"; // 번호 254·255는 칠하기 사건이 쓴다
+  }
+  // 학생 닉네임(index.mjs가 글자를 거른다). 같은 이름이 있으면 뒤에 숫자를 붙인다.
+  pick(ws, name, look) {
+    const why = this.cantJoin();
+    if (why) return this.send(ws, { t: "error", why });
+    const used = new Set(this.seats.filter((s) => s.token).map((s) => s.name));
+    let nick = name;
+    for (let k = 2; used.has(nick); k++) nick = name.slice(0, L.name - String(k).length) + k;
+    const seat = newSeat(this.seats.length, nick);
+    this.seats.push(seat);
     this.claim(seat, look);
     return this.enter(ws, seat);
+  }
+  // 선생님: 내보내기. 그 자리는 비우고(번호는 다시 쓰지 않는다) 그 기기에 알린다.
+  kick(id) {
+    const seat = this.seats[id];
+    if (!seat || seat.gone || seat.trial) return;
+    Object.assign(seat, { gone: true, token: null });
+    if (seat.ws) this.send(seat.ws, { t: "kicked" }), seat.ws.close();
+    seat.ws = null;
+    this.broadcast({ t: "peers", list: this.peers() });
+    this.teacherDirty = true;
   }
   claim(seat, look) {
     seat.token = randomBytes(16).toString("hex");

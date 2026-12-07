@@ -8,15 +8,22 @@
     <link rel="stylesheet" href="./lobby.css" />
   </head>
   <body class="teacher">
+    <div class="backdrop" aria-hidden="true"><canvas class="snow"></canvas></div>
+    <main id="title" hidden>
+      <h1 class="logo">우리가 되찾은 크리스마스</h1>
+      <p class="tagline">반 친구들과 함께 물감으로 겨울 왕국의 색을 되찾아요</p>
+      <nav class="menu">
+        <button class="big" name="host" type="button">수업 방 만들기</button>
+        <a class="big" href="./stage.html" target="_blank" rel="noopener">혼자 해 보기</a>
+      </nav>
+    </main>
     <main id="create" class="card" hidden>
-      <h1>우리가 되찾은 크리스마스</h1>
-      <p class="sub">선생님 방 만들기</p>
+      <h1>수업 방 만들기</h1>
       <label>교사 비밀번호<input name="pass" type="password" autocomplete="off" /></label>
-      <label>학급 이름<input name="cls" maxlength="20" placeholder="예: 4학년 2반" /></label>
-      <label>명단 <small>한 줄에 한 명, 30명까지. 이름이나 별명</small><textarea name="names" rows="10" placeholder="김하늘&#10;이바다&#10;…"></textarea></label>
-      <p class="count"></p>
+      <label>학급 이름 <small>(나중에 바꿀 수 있어요)</small><input name="cls" maxlength="20" placeholder="예: 4학년 2반" /></label>
       <p class="error" role="alert"></p>
       <button class="big" name="make" type="button">방 만들기</button>
+      <button class="back" name="back" type="button">← 처음으로</button>
     </main>
     <main id="room" hidden>
       <header class="bar">
@@ -26,8 +33,13 @@
         <span class="online"></span><button name="watch" type="button">교실 화면 열기</button><button name="close" type="button">방 닫기</button>
       </header>
       <section class="wait">
-        <p>교실 화면을 보고 방 번호를 넣어요</p>
-        <div class="code" aria-label="방 번호"></div>
+        <div class="qr" aria-label="입장 QR 코드"></div>
+        <div class="join">
+          <p>QR을 찍거나 링크로 들어와요</p>
+          <div class="code" aria-label="방 번호"></div>
+          <p class="link"><output class="url"></output><button name="copy" type="button">링크 복사</button></p>
+          <p class="hint">들어온 친구 이름을 확인하고 「시작」을 눌러요. 이상한 이름은 ×로 내보낼 수 있어요.</p>
+        </div>
       </section>
       <section class="play">
         <div class="progress"></div>

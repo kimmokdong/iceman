@@ -1,5 +1,6 @@
 // 학생 입장(PRD 6-1, 설계 9-2): 방 번호 → 명단에서 이름 고르기 → 꾸미기 → 장 화면.
-// 학생 화면에는 자유 입력 칸이 없다(방 번호 숫자만). 재접속 표(방 번호 + 토큰)는 이 기기 localStorage에 둔다.
+// 선생님이 나눠 준 링크(play.html?c=방번호)로 열면 방 번호 칸을 건너뛴다. 닉네임은 서버가 한글·영문·숫자 8자로 거른다.
+// 재접속 표(방 번호 + 토큰)는 이 기기 localStorage에 둔다.
 import * as T from "three";
 import { connect } from "./net.js";
 import { LOOKS, cleanLook, figureLook } from "./protocol.js";
@@ -15,15 +16,15 @@ const ERRORS = {
   nocode: "그런 방이 없어요. 교실 화면의 번호를 다시 봐 주세요.",
   locked: "지금은 들어갈 수 없어요. 선생님께 말해 주세요.",
   full: "방이 꽉 찼어요.",
-  taken: "다른 친구가 먼저 골랐어요. 다른 이름을 골라요.",
+  name: "한글·영어·숫자로 이름을 써 주세요.",
   stale: "그 수업은 끝났어요. 교실 화면의 번호를 넣어 주세요.",
   wait: "잠시 뒤에 다시 해 주세요.",
 };
+const LINK = new URLSearchParams(location.search).get("c"); // 선생님 링크·QR의 방 번호
 let game = null, // 장 화면이 시작되면 서버 메시지를 거기로 넘긴다
   queue = [], // 장 화면을 불러오는 동안 온 메시지
   loading = false,
-  roster = null,
-  chosen = -1,
+  chosen = "", // 고른 닉네임
   fullChip = null;
 
 const isFullscreen = () => Boolean(document.fullscreenElement || document.webkitFullscreenElement);
@@ -104,12 +105,14 @@ const net = connect({
     let s = seat();
     if (s) n.send({ t: "join", code: s.code, token: s.token }); // 재접속: 같은 이름·꾸미기·칠한 상태로
     else if (BENCH) !game && !loading && (show("wait"), n.send({ t: "bench" }));
+    else if (!game && !loading && /^\d{4}$/.test(LINK ?? "")) n.send({ t: "join", code: LINK });
     else if (!game && !loading) show("code");
   },
   onState: (st) => ($("#netState") ?? {}).hidden = st === "open", // 수업이 끝나 화면을 비운 뒤에도 끊김 알림이 올 수 있다
   onMessage(m) {
     if (m.t === "closed" && BENCH) return localStorage.removeItem(SEAT), net.close(), window.benchEnd?.(); // 시험 끝: 화면을 두고 결과 표를 띄운다
     if (m.t === "closed") return ended("수업이 끝났어요. 함께해 줘서 고마워요!");
+    if (m.t === "kicked") return ended("선생님이 이 이름을 내보냈어요. 다시 들어오려면 선생님께 말해 주세요.");
     if (m.t === "replaced") return ended("다른 창에서 같은 이름으로 들어왔어요. 이 창은 닫아도 돼요.", false);
     if (game && m.t === "error") return ["nocode", "stale"].includes(m.why) && ended("수업이 끝났어요. 함께해 줘서 고마워요!"); // 다시 붙을 때 방이 없어졌다
     if (game) return game.message(m);
@@ -124,34 +127,18 @@ const net = connect({
 
 function entryMessage(m) {
   if (BENCH && m.t === "benchRoom") return net.send({ t: "join", code: m.code });
-  if (BENCH && m.t === "roster") return net.send({ t: "pick", id: m.taken.lastIndexOf(false), look });
+  if (BENCH && m.t === "ask") return net.send({ t: "pick", name: "시험", look });
   if (BENCH && m.t === "error" && ["nocode", "stale", "locked", "full"].includes(m.why)) return localStorage.removeItem(SEAT), net.send({ t: "bench" }); // 지난 시험의 표가 낡았다
   if (BENCH && m.t === "error" && ["busy", "nobench"].includes(m.why))
     return ended(m.why === "busy" ? "수업 중이거나 다른 기기가 성능 시험 중이에요. 15분쯤 뒤에 다시 열어 주세요." : "이 서버에서는 30명 성능 시험을 할 수 없어요.", false);
   if (m.t === "error") {
     if (seat() && ["nocode", "stale", "locked", "full"].includes(m.why)) localStorage.removeItem(SEAT); // 방이 끝났거나 표가 낡았다
-    return show(m.why === "taken" ? "names" : "code", ERRORS[m.why] ?? "");
+    return show(m.why === "name" ? "names" : "code", ERRORS[m.why] ?? "");
   }
-  if (m.t === "roster") {
-    roster = m;
+  if (m.t === "ask") {
     $(".cls").textContent = m.cls;
-    $(".names").replaceChildren(
-      ...m.names.map((name, i) => {
-        let li = document.createElement("li"),
-          b = document.createElement("button");
-        b.type = "button";
-        b.textContent = name;
-        b.disabled = m.taken[i];
-        b.onclick = () => {
-          chosen = i;
-          showLook();
-        };
-        li.append(b);
-        return li;
-      }),
-    );
-    let err = $("[data-step=names] .error").textContent;
-    return show("names", err);
+    show("names", $("[data-step=names] .error").textContent);
+    return $(".nameIn").focus();
   }
   if (m.t === "welcome") return enter(m);
 }
@@ -164,9 +151,22 @@ const go = (tryFullscreen = false) => {
   if (tryFullscreen) requestFullscreen();
   $("[data-step=names] .error").textContent = "";
   net.send({ t: "join", code: codeIn.value });
+  history.replaceState(null, "", "?c=" + codeIn.value); // 새로고침해도 같은 방
+
 };
 $(".go").addEventListener("click", () => go(true));
 codeIn.addEventListener("keydown", (e) => e.key === "Enter" && go());
+
+// ── 닉네임 ──
+const nameIn = $(".nameIn");
+const nameOk = () => nameIn.value.replace(/[^가-힣ㄱ-ㅎㅏ-ㅣa-zA-Z0-9 ]/g, "").trim();
+const nameNext = () => {
+  if (!nameOk()) return show("names", ERRORS.name);
+  chosen = nameOk();
+  showLook();
+};
+$(".nameGo").addEventListener("click", nameNext);
+nameIn.addEventListener("keydown", (e) => e.key === "Enter" && !e.isComposing && nameNext());
 
 // ── 꾸미기(목도리 색, 모자, 표정, 소품). 처음 값은 무작위 ──
 let look = cleanLook({}),
@@ -211,7 +211,7 @@ function showLook() {
 $(".done").addEventListener("click", () => {
   requestFullscreen();
   show("wait");
-  net.send({ t: "pick", id: chosen, look });
+  net.send({ t: "pick", name: chosen, look });
 });
 
 // 꾸미기 미리보기: 내 눈사람이 천천히 돈다(장 화면과 같은 모양 함수, 간단한 조명)

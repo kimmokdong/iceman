@@ -1,4 +1,4 @@
-// 선생님 화면 최소판(PRD 19장, UI·UX 설계 10장): 방 만들기 → 대기(큰 방 번호, 입장 현황, 입장 잠금, 시작) → 진행(진행률, 구역, 연결 끊김, 일시정지).
+// 선생님 화면(PRD 19장, UI·UX 설계 10장): 시작 메뉴(움직이는 배경) → 방 만들기(비밀번호) → 대기(QR·링크·방 번호, 들어온 닉네임, 내보내기, 입장 잠금, 시작) → 진행(진행률, 구역, 연결 끊김, 일시정지).
 // 1장 끝: 남은 곳 채우기·다음 장으로·컷신 건너뛰기, 장 전환 내레이션 자막(M3).
 // 축제: 시간 정하기(5분·10분·자유)와 「엔딩」. 엔딩: 건너뛰기(표지로), 단체사진 PNG 내려받기. 학급명은 언제든 바꾼다(표지에 나온다).
 // shortcut: 선생님 화면은 3D를 그리지 않는다. 단체사진은 서버가 정한 자리로 2D 그림을 그리고, 실제 3D 사진과 쪽 그림은 학생 화면 표지의 「사진 내려받기」로 받는다.
@@ -11,7 +11,8 @@ import "./lines.js"; // 컷신 자막을 대사.md의 글로 맞춘다
 const $ = (s) => document.querySelector(s),
   SAVED = "iceman.teacher",
   ZONES = []; // 구역 이름은 서버가 장 자료(zoneNames)로 보낸다
-const create = $("#create"),
+const title = $("#title"),
+  create = $("#create"),
   room = $("#room"),
   error = create.querySelector(".error");
 let state = null;
@@ -42,7 +43,7 @@ const net = connect({
     }
     if (m.t === "try") {
       localStorage.setItem("iceman.seat", JSON.stringify({ code: m.code, token: m.token })); // 학생 화면(entry.js)이 이 표로 「선생님」 자리에 들어온다
-      if (trialTab && !trialTab.closed) trialTab.location.href = "./play.html";
+      if (trialTab && !trialTab.closed) trialTab.location.href = "./play.html?sound=solo"; // 혼자라 교실 화면이 없다: 컷신 소리·음악도 이 탭에서 낸다
       else alert("새 탭이 막혔어요. 주소창에 play.html 을 열면 선생님 자리로 들어가요.");
       return;
     }
@@ -50,37 +51,37 @@ const net = connect({
     if (m.t === "error") {
       if (m.why === "nocode") localStorage.removeItem(SAVED), show(null);
       error.textContent =
-        { pass: "비밀번호가 맞지 않아요.", wait: `잠시 뒤에 다시 해 주세요 (${m.secs}초).`, rooms: "지금은 방을 더 열 수 없어요.", names: "명단에 이름을 한 명 이상 넣어 주세요." }[m.why] ?? "";
+        { pass: "비밀번호가 맞지 않아요.", wait: `잠시 뒤에 다시 해 주세요 (${m.secs}초).`, rooms: "지금은 방을 더 열 수 없어요." }[m.why] ?? "";
       if (m.why === "pass" && m.secs) error.textContent += ` 잠시 뒤에 다시 해 주세요 (${m.secs}초).`;
     }
   },
 });
 
-// ── 방 만들기 ──
-const lines = () =>
-  create
-    .querySelector("[name=names]")
-    .value.split(/\r?\n/)
-    .map((s) => s.trim())
-    .filter(Boolean);
-create.querySelector("[name=names]").addEventListener("input", () => {
-  let n = lines().length;
-  create.querySelector(".count").textContent = n ? `${Math.min(n, 30)}명${n > 30 ? " (30명까지만 들어가요)" : ""}` : "";
+// ── 시작 메뉴 → 방 만들기 ──
+title.querySelector("[name=host]").addEventListener("click", () => {
+  title.hidden = true;
+  create.hidden = false;
+  create.querySelector("[name=pass]").focus();
 });
+create.querySelector("[name=back]").addEventListener("click", () => show(null));
+create.querySelector("[name=pass]").addEventListener("keydown", (e) => e.key === "Enter" && make.click());
 const make = create.querySelector("[name=make]");
 make.addEventListener("click", () => {
   if (!net.open()) return (error.textContent = "서버와 연결되지 않았어요. 잠시 뒤에 다시 눌러 주세요.");
   error.textContent = "";
   make.disabled = true; // 두 번 눌러 방이 둘 생기지 않게
-  net.send({ t: "create", pass: create.querySelector("[name=pass]").value, cls: create.querySelector("[name=cls]").value, names: lines().slice(0, 30) });
+  net.send({ t: "create", pass: create.querySelector("[name=pass]").value, cls: create.querySelector("[name=cls]").value });
 });
 
 // ── 방 화면 ──
 function show(m) {
   state = m;
-  create.hidden = !!m;
+  title.hidden = !!m;
+  create.hidden = true;
   room.hidden = !m;
+  document.body.classList.toggle("inRoom", !!m);
   if (!m) return;
+  joinLink(m.code);
   let online = m.online.filter(Boolean).length;
   room.dataset.phase = m.phase;
   room.querySelector(".title").textContent = `우리가 되찾은 크리스마스 · ${m.cls} · 방 ${m.code}`;
@@ -89,11 +90,18 @@ function show(m) {
   // 명단 격자: 들어온 이름은 진하게, 골랐지만 끊긴 이름은 흐리게 표시(이름은 글자로만 넣는다)
   let ul = room.querySelector(".roster");
   ul.replaceChildren(
-    ...m.names.map((name, i) => {
-      let li = document.createElement("li");
+    ...m.names.flatMap((name, i) => {
+      if (name == null) return []; // 내보낸 자리
+      let li = document.createElement("li"),
+        b = document.createElement("button");
       li.textContent = name;
       li.className = m.online[i] ? "on" : m.taken[i] ? "lost" : "";
-      return li;
+      b.type = "button";
+      b.textContent = "×";
+      b.setAttribute("aria-label", name + " 내보내기");
+      b.onclick = () => confirm(`「${name}」을(를) 내보낼까요?`) && net.send({ t: "kick", i });
+      if (name !== "선생님") li.append(b);
+      return [li];
     }),
   );
   room.querySelector(".progress").textContent = `진행 ${Math.round(m.progress * 100)}%`;
@@ -114,12 +122,36 @@ function show(m) {
     help.disabled = m.boss.help;
     help.textContent = m.boss.help ? "도와주는 중" : "도와주기";
   }
-  let lost = m.names.filter((_, i) => m.taken[i] && !m.online[i]);
+  let lost = m.names.filter((n, i) => n != null && m.taken[i] && !m.online[i]);
   room.querySelector(".lost").textContent = lost.length ? "연결 끊김: " + lost.join(", ") : "";
   room.querySelector("[name=lock]").textContent = m.locked ? "입장 잠금 풀기" : "입장 잠금";
   room.querySelector("[name=lock]").classList.toggle("on", m.locked);
   room.querySelector("[name=pause]").textContent = m.paused ? "재개" : "일시정지";
   room.querySelector(".trial").hidden = m.phase !== "wait";
+}
+// 학생 입장 링크와 QR: 같은 주소의 play.html?c=방번호
+let linkFor = "";
+function joinLink(code) {
+  if (linkFor === code) return;
+  linkFor = code;
+  const url = `${location.origin}/play.html?c=${code}`;
+  room.querySelector(".url").textContent = url;
+  drawQr(room.querySelector(".qr"), url);
+}
+room.querySelector("[name=copy]").addEventListener("click", async (e) => {
+  const url = room.querySelector(".url").textContent;
+  try {
+    await navigator.clipboard.writeText(url);
+  } catch {
+    getSelection().selectAllChildren(room.querySelector(".url")); // http(학교 내부망) 등 클립보드를 못 쓰면 골라 두어 Ctrl+C
+    document.execCommand("copy");
+  }
+  e.target.textContent = "복사했어요";
+  setTimeout(() => (e.target.textContent = "링크 복사"), 1500);
+});
+// shortcut: QR 그리기는 아직 없다(패키지 설치 허락 대기). drawQr이 비워 두면 링크·방 번호만 보인다.
+function drawQr(box) {
+  box.hidden = true;
 }
 room.querySelector("[name=watch]").addEventListener("click", () => window.open("./stage.html?watch=room", "_blank", "noopener"));
 room.querySelector("[name=lock]").addEventListener("click", () => net.send({ t: "lock", v: !state.locked }));
@@ -253,3 +285,30 @@ function downloadPhoto(list, cls) {
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }, "image/png");
 }
+
+// 움직이는 배경: 마을 삽화가 천천히 흐르고(CSS) 눈이 내린다. 방에 들어가면 어둡게만 깔고 눈은 멈춘다(교실 PC 부담).
+(function snow() {
+  const c = document.querySelector(".snow"), x = c.getContext("2d"), flakes = [];
+  const size = () => ((c.width = innerWidth), (c.height = innerHeight));
+  size();
+  addEventListener("resize", size);
+  for (let i = 0; i < 140; i++) flakes.push({ x: Math.random(), y: Math.random(), r: 1 + Math.random() * 2.6, v: 0.02 + Math.random() * 0.05, w: Math.random() * 6 });
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let last = performance.now();
+  (function frame(now) {
+    requestAnimationFrame(frame);
+    const dt = Math.min(0.1, (now - last) / 1000);
+    last = now;
+    if (reduce || document.body.classList.contains("inRoom")) return void x.clearRect(0, 0, c.width, c.height);
+    x.clearRect(0, 0, c.width, c.height);
+    x.fillStyle = "rgba(255,255,255,.85)";
+    for (const f of flakes) {
+      f.y += f.v * dt;
+      f.w += dt;
+      if (f.y > 1.02) (f.y = -0.02), (f.x = Math.random());
+      x.beginPath();
+      x.arc((f.x + Math.sin(f.w) * 0.004) * c.width, f.y * c.height, f.r, 0, 7);
+      x.fill();
+    }
+  })(last);
+})();

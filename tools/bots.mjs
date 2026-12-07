@@ -123,7 +123,7 @@ async function runRoom(r) {
         return;
       }
       const m = JSON.parse(d);
-      if (m.t === "roster") json(lateWs, { t: "pick", id: PER, look: {} });
+      if (m.t === "ask") json(lateWs, { t: "pick", name: "늦은봇", look: {} });
       else if (m.t === "welcome") ch.lateStage = m.boss?.stage;
       else if (lateSnap && m.t === "thing") lateHeard.push(["t", m.i, m.done]);
       else if (lateSnap && m.t === "backdrop") lateHeard.push(["b", m.tier]);
@@ -198,7 +198,7 @@ async function runRoom(r) {
       if (ceremony && m.t === "countdown") bot.countAt = m.at;
       if (ceremony && m.t === "cutscene" && m.id === "lightUp") bot.lightAt = m.at;
       if (ceremony && i === 0 && m.t === "cutscene" && m.id === "lightingPrep") ceremony.prepAt = m.at;
-      if (m.t === "roster") json(ws, { t: "pick", id: i + OFFSET, look: {} });
+      if (m.t === "ask") json(ws, { t: "pick", name: "봇" + String(i + OFFSET + 1).padStart(2, "0"), look: {} }); // 자리 번호는 들어온 차례(서버가 정한다)
       else if (m.t === "welcome" && bot.id >= 0) {
         if (i === 0 && m.chapter > C.n) nextChapter(m.chapter); // 다음 장(봇 0이 바꾸면 그 뒤 사건은 새 장 것)
         if (i === 0) (phase = m.phase), (springs = m.springs ?? []);
