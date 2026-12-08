@@ -94,7 +94,8 @@ button.big.on { background: #8d7ea0; color: #fff; }
 #entry[hidden] { display: none; }
 #entry section { width: min(640px, 94vw); }
 #entry section[hidden] { display: none; }
-#entry .codeIn { font-size: 56px; text-align: center; letter-spacing: 0.3em; padding: 8px; }
+#entry input { max-width: none; } /* style.css의 게임 화면용 input 48% 제한을 입장 화면에서는 푼다 */
+#entry .codeIn { width: 100%; font-size: 56px; text-align: center; letter-spacing: 0.3em; padding: 8px; }
 #entry .nameIn { width: 100%; font-size: 32px; text-align: center; padding: 10px; }
 #entry .names { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; max-height: 56vh; overflow: auto; }
 #entry .names button { width: 100%; min-height: 60px; border: 2px solid var(--edge); border-radius: 14px; background: #fff; color: var(--ink); font: inherit; font-size: 20px; cursor: pointer; }
