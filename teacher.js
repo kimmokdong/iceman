@@ -119,7 +119,7 @@ function show(m) {
   room.querySelector(".progress").hidden = room.querySelector(".zones").hidden = fighting || !!sceneName;
   boss.hidden = help.hidden = !fighting;
   if (fighting) {
-    boss.textContent = `보스 정화량 ${m.boss.points} / ${m.boss.goal}`;
+    boss.textContent = `보스 정화량 ${Math.floor(m.boss.points)} / ${m.boss.goal}`; // 봉인석 도움은 소수로 쌓인다
     help.disabled = m.boss.help;
     help.textContent = m.boss.help ? "도와주는 중" : "도와주기";
   }

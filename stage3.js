@@ -123,7 +123,8 @@ function palaceDevices(scene, sky, courtColor) {
     water.setColorAt(i, fullWater);
   });
   const ready = SPRINGS.map(() => 0);
-  let time = 0;
+  let time = 0, support = null; // support: 보스전에 봉인석마다 빛줄기로 돕는지(없으면 null)
+  const grey = new T.Color("#7e7589"), inked = new T.Color("#3a3046"), aimAt = new T.Vector3(), up = new T.Vector3(0, 1, 0);
   function descend(t) {
     const u = T.MathUtils.smoothstep(t, 1.15, 4.65);
     boss.position.set(BOSS[0], T.MathUtils.lerp(BOSS[2], BOSS_Y, u) + Math.sin(u * Math.PI) * 1.9, T.MathUtils.lerp(BOSS[1], 0, u));
@@ -146,15 +147,30 @@ function palaceDevices(scene, sky, courtColor) {
       s.age = lit && animate ? 0 : Infinity;
       shells[i].visible = !lit || animate;
     },
+    // 1단계: 아직 안 켜진 봉인석은 구역 진행(0~1)만큼 제 색으로 물든다
+    charge(list) {
+      seals.forEach((s, i) => !s.lit && s.gem.material.color.copy(grey).lerp(new T.Color(COLORS[i]), list[i] * .75));
+    },
+    support(list) {
+      support = list;
+      seals.forEach((s, i) => s.lit && s.gem.material.color.set(list && !list[i] ? inked : COLORS[i]));
+    },
     descend,
     update(dt) {
       time += dt;
       art.update(dt);
       seals.forEach(({ gem, beam, lit }, i) => {
         let age = (seals[i].age += dt), shell = shells[i];
-        const firing = lit && age < 1;
-        beam.visible = firing;
-        beam.material.opacity = firing ? .82 * Math.sin(Math.PI * age) : 0;
+        const firing = lit && age < 1, helping = !firing && !!support?.[i];
+        beam.visible = firing || helping;
+        beam.material.opacity = firing ? .82 * Math.sin(Math.PI * age) : helping ? .38 + .22 * Math.sin(time * 5 + i * 1.7) : 0;
+        if (helping) {
+          // 내려온 보스를 따라 빛줄기를 다시 겨눈다
+          aimAt.copy(boss.position).sub(gem.position);
+          beam.position.copy(gem.position).addScaledVector(aimAt, .5);
+          beam.quaternion.setFromUnitVectors(up, aimAt.clone().normalize());
+          beam.scale.set(.1, aimAt.length(), .1);
+        }
         shell.visible = !lit || firing;
         let crack = firing ? T.MathUtils.smoothstep(age, .25, 1) : 0;
         shell.scale.setScalar(1 + crack * .24);

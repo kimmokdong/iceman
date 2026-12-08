@@ -7,6 +7,8 @@ export const BOSS_RULE = {
   perPlayer: 40, minPlayers: 4, combo: 5, help: 2, actionMs: 10000, radius: .72,
   rainRadius: 4, rainMs: 3000, coverMs: 5000, spitCount: 6, spitGoalMs: 5000,
   frozenMs: 2000, immuneMs: 4000, friendRadius: .8,
+  // 켜진 봉인석(그 구역 80% 이상)이 sealMs마다 정화량의 sealShare씩 돕는다. 넷이 2분 내내 켜져 있으면 약 3할
+  sealMs: 3000, sealShare: .002, shield: 3.75,
 };
 export const BOSS_Y = 1.75;
 export const ORB = [0, 1.36, 1.84];
@@ -21,7 +23,23 @@ export function purifyHit(boss, combo = false) {
   if (boss.points >= boss.goal) return;
   if (combo) boss.combos++;
   else boss.hits++;
-  const points = (combo ? BOSS_RULE.combo : 1) * (boss.help ? BOSS_RULE.help : 1);
+  addPoints(boss, (combo ? BOSS_RULE.combo : 1) * (boss.help ? BOSS_RULE.help : 1));
+}
+
+// 봉인석 도움: active = 봉인석마다 켜졌는지. 상태(boss.seals)가 바뀌었거나 점수가 올랐으면 true
+export function sealHelp(boss, ms, active) {
+  if (boss.points >= boss.goal) return false;
+  const changed = String(active) !== String(boss.seals);
+  boss.seals = active;
+  boss.sealClock = (boss.sealClock ?? 0) + ms;
+  if (boss.sealClock < BOSS_RULE.sealMs) return changed;
+  boss.sealClock -= BOSS_RULE.sealMs;
+  const n = active.filter(Boolean).length;
+  if (n) addPoints(boss, n * boss.goal * BOSS_RULE.sealShare);
+  return changed || n > 0;
+}
+
+function addPoints(boss, points) {
   boss.points = Math.min(boss.goal, boss.points + points);
   if (boss.stage === 2 && boss.points * 2 >= boss.goal) {
     boss.stage = 3;
@@ -39,11 +57,14 @@ export const rainSpots = (cell, seed) => cell >= RAIN_EVENT
   : null;
 export const inRain = (x, z, spots) => spots.some(([cx, cz]) => Math.hypot(x - cx, z - cz) <= BOSS_RULE.rainRadius);
 
-export function startBossAction(boss, action, seed, players) {
+export function startBossAction(boss, action, seed, players, active = []) {
   boss.action = boss.lastAction = action;
   boss.actionNo = (boss.actionNo ?? 0) + 1;
   boss.actionAt = boss.actionClock;
   boss.actionEnd = boss.actionAt + ({ rain: BOSS_RULE.rainMs, cover: BOSS_RULE.coverMs, mobs: BOSS_RULE.spitGoalMs })[action];
+  // 몬스터 뱉기: 절반은 켜진 봉인석 하나의 정원으로 보내 색을 훔친다(봉인석을 지키러 가야 한다)
+  const lit = active.flatMap((on, i) => (on ? [i] : []));
+  boss.raid = action === "mobs" && lit.length ? lit[Math.floor(hash(seed, boss.actionNo, 4, 81) * lit.length)] : null;
   if (action !== "rain") return;
   const roll = (i, n) => hash(seed, boss.actionNo, i, n),
     limit = PLAZA - BOSS_RULE.rainRadius - .05,
@@ -62,12 +83,12 @@ export function startBossAction(boss, action, seed, players) {
   boss.rain = rainSpots(cell, packedZ);
 }
 
-export function advanceBoss(boss, ms, seed, players) {
+export function advanceBoss(boss, ms, seed, players, active = []) {
   if (boss?.stage !== 3 || boss.points >= boss.goal) return;
   boss.actionClock += ms;
   if (boss.action && boss.actionClock >= boss.actionEnd) {
     const ended = boss.action, rain = boss.rain;
-    boss.action = boss.rain = null;
+    boss.action = boss.rain = boss.raid = null;
     return { ended, rain };
   }
   if (boss.actionClock < boss.nextActionAt) return;
@@ -76,7 +97,7 @@ export function advanceBoss(boss, ms, seed, players) {
   const action = actions[Math.floor(hash(seed, boss.actionNo ?? 0, 3, 81) * actions.length)];
   boss.cycle = [...(boss.cycle ?? []), action];
   if (boss.cycle.length === ACTIONS.length) boss.cycle = [];
-  startBossAction(boss, action, seed, players);
+  startBossAction(boss, action, seed, players, active);
   return { action };
 }
 
@@ -111,6 +132,12 @@ export function orbDistance(origin, dir, boss, reach = LIMITS.range) {
   // 몸 뒤쪽에서는 배의 구슬이 보이지 않는다.
   const body = sphereEntry(x / 2.3, (y - BOSS_Y) / 1.65, z / 1.63, dx / 2.3, dy / 1.65, dz / 1.63, 1);
   return body >= 0 && body < t ? Infinity : t;
+}
+
+// 1단계 보호막(보스 둘레 공): 맞으면 튕긴다. 거리 또는 Infinity
+export function shieldDistance([x, y, z], [dx, dy, dz], [bx, bz, by], reach) {
+  const t = sphereEntry(x - bx, y - by, z - bz, dx, dy, dz, BOSS_RULE.shield);
+  return t > 0 && t <= reach ? t : Infinity;
 }
 
 export function orbCombo(hits, id, now) {

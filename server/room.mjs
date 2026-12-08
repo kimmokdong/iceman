@@ -11,7 +11,7 @@ import { chapterFlow } from "../flow.js";
 import { CUTS } from "../cutscenes.js";
 import { COUNT_MS, photoSeat, plazaSeat } from "../ceremony.js";
 import { mobSim, MOB } from "../mobsim.js";
-import { advanceBoss, beginBoss, BOSS_RULE, freezeInRain, friendDistance, ORB, orbDistance, orbCombo, purifyHit, rainEvent, thaw } from "../bossfight.js";
+import { advanceBoss, beginBoss, BOSS_RULE, freezeInRain, friendDistance, ORB, orbDistance, orbCombo, purifyHit, rainEvent, sealHelp, thaw } from "../bossfight.js";
 
 const MAPS = { 1: map1, 2: map2, 3: map3 }; // 장 번호 → 지도 모양(걸을 곳, 출발점, 방울 자리, 웅덩이·맨홀)
 const PALACE_WAVE_MS = CUTS.ch3end.events.find((e) => e.name === "bloomWave").at * 1000;
@@ -514,10 +514,14 @@ export class Room {
     this.broadcast(this.freezeState(s, reason));
   }
   updateBoss(dt, people, now) {
-    const event = advanceBoss(this.boss, dt * 1000, this.seed, people);
+    const active = this.map.sealActive(this.core.things), stage = this.boss.stage;
+    if (sealHelp(this.boss, dt * 1000, active)) this.pointsChanged(stage);
+    if (this.boss.points >= this.boss.goal) return;
+    const event = advanceBoss(this.boss, dt * 1000, this.seed, people, active);
     if (!event) return;
     if (event.action === "mobs") {
-      this.mobs.spit(people.length, BOSS_RULE.spitCount);
+      const raid = this.boss.raid;
+      this.mobs.spit(people.length, BOSS_RULE.spitCount, raid === null ? null : this.map.SEALS[raid]);
       this.broadcast({ t: "mobs", l: this.mobList() });
     }
     if (event.rain) {
@@ -545,6 +549,10 @@ export class Room {
       this.orbHits.clear();
       this.orbComboAt = now;
     }
+    this.pointsChanged(stage);
+  }
+  // 정화량이 바뀐 뒤: 단계가 바뀌면 바로 알리고(무지개 물감), 다 찼으면 3장 끝 컷신
+  pointsChanged(stage) {
     this.bossDirty = true;
     if (this.boss.stage !== stage) {
       this.flush();

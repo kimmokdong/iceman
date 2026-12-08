@@ -1,4 +1,5 @@
-// 미니맵(오른쪽 아래): 걸을 수 있는 땅, 막힌 곳(나무·집 둘레), 물체별 칠한 정도(회색 → 주황, 완성은 진하게), 물감 방울, 친구, 나(바라보는 쪽 화살표).
+// 미니맵(오른쪽 아래): 걸을 수 있는 땅, 막힌 곳(나무·집 둘레), 물체별 칠한 정도(회색 점 → 제 색으로 물들고, 완성하면 둘레까지 색 번짐),
+// 3장 봉인석(구역 진행 고리, 보스전에는 켜진 것에서 보스로 빛줄기), 잉크 몬스터, 물감 방울, 친구, 나(바라보는 쪽 화살표).
 // 지도 전체를 북쪽 위로 고정해 보여 준다. 땅·막힌 곳은 장마다 한 번 그려 두고, 나머지는 0.25초마다 다시 그린다.
 import { Vector3 } from "three";
 import * as map1 from "./stage1map.js";
@@ -38,19 +39,53 @@ export function minimap({ id, world, game, room, camera, player }) {
   canvas.setAttribute("aria-label", "미니맵: 칠한 곳과 안 칠한 곳, 내 위치");
   canvas.style.cssText = `position:fixed;inset:auto 14px 14px auto;width:${PX}px;height:${PX}px;border-radius:14px;border:3px solid #fbf6ec;box-shadow:0 4px 16px rgba(30,20,50,.35);z-index:5;pointer-events:none`;
   document.body.append(canvas);
-  const c = canvas.getContext("2d"), dir = new Vector3();
+  const c = canvas.getContext("2d"), dir = new Vector3(),
+    hue = (t) => (t.index * 137.5) % 360, // 물체마다 다른 무지개 색(이웃끼리 겹치지 않게 황금각)
+    SEAL_COLORS = ["#d2524a", "#f0c24e", "#4c86c8", "#5aa06a"];
+  let blink = 0;
   function draw() {
     const st = game.hud.state();
     canvas.hidden = !(st === "play" || st === "boss");
     if (canvas.hidden) return;
     c.drawImage(base, 0, 0);
-    // 물체: 안 칠함 회색 → 칠할수록 주황, 완성은 진한 주황
-    const dot = Math.max(1.6, 1.4 * dpr);
-    for (const t of game.core.things) {
-      const p = t.done ? 1 : game.core.ratio(t);
-      c.fillStyle = t.done ? "#e0742a" : `hsl(${28 + (1 - p) * 230}, ${20 + p * 60}%, ${62 - p * 8}%)`;
-      c.fillRect(sx(t.x) - dot, sz(t.z) - dot, dot * 2, dot * 2);
+    // 물체: 안 칠한 것은 작은 회색 점. 칠할수록 제 색으로 진해지고 커진다. 완성하면 둘레에 색이 번진 자국(물감 얼룩)이 남는다.
+    const things = game.core.things, min = 1.3 * dpr;
+    c.globalAlpha = 0.32;
+    for (const t of things) {
+      if (!t.done) continue;
+      c.fillStyle = `hsl(${hue(t)}, 85%, 60%)`;
+      c.beginPath(), c.arc(sx(t.x), sz(t.z), Math.max(min, t.r * k) + 3.5 * dpr, 0, 7), c.fill();
     }
+    c.globalAlpha = 1;
+    for (const t of things) {
+      const p = t.done ? 1 : Math.min(1, game.core.ratio(t) / 0.7); // 0.7이면 완성(paintcore DONE)
+      c.fillStyle = p < 0.04 ? "#a9adbd" : `hsl(${hue(t)}, ${25 + p * 65}%, ${70 - p * 18}%)`;
+      c.beginPath(), c.arc(sx(t.x), sz(t.z), Math.max(min, t.r * k * (0.55 + p * 0.45)), 0, 7), c.fill();
+    }
+    // 봉인석(3장): 구역 진행을 고리로. 다 차면 제 색으로 켜진다. 보스전에는 켜진 것에서 광장 보스로 빛줄기, 꺼진 것은 깜빡인다.
+    if (map.SEALS) {
+      const fight = st === "boss";
+      blink = (blink + 1) % 4;
+      for (const [x, z, i] of map.SEALS) {
+        const share = Math.min(1, map.zoneShare(things, i) / map.SEAL_AT), on = share >= 1, X = sx(x), Y = sz(z), R = 6 * dpr;
+        if (fight && on) {
+          c.strokeStyle = SEAL_COLORS[i], c.lineWidth = 2 * dpr, c.globalAlpha = 0.7;
+          c.beginPath(), c.moveTo(X, Y), c.lineTo(sx(0), sz(0)), c.stroke();
+          c.globalAlpha = 1;
+        }
+        c.fillStyle = on ? SEAL_COLORS[i] : fight && blink < 2 ? "#2b2236" : "#6d6680";
+        c.strokeStyle = "#fff", c.lineWidth = 1.5 * dpr;
+        c.beginPath(), c.arc(X, Y, R * 0.6, 0, 7), c.fill(), c.stroke();
+        if (!on) {
+          c.strokeStyle = SEAL_COLORS[i], c.lineWidth = 2.5 * dpr;
+          c.beginPath(), c.arc(X, Y, R, -Math.PI / 2, -Math.PI / 2 + share * Math.PI * 2), c.stroke();
+        }
+      }
+    }
+    c.fillStyle = "#3a2a52"; // 잉크 몬스터
+    c.strokeStyle = "#e7d8ff";
+    c.lineWidth = 1 * dpr;
+    for (const [x, z] of game.monsters?.spots?.() ?? []) c.beginPath(), c.arc(sx(x), sz(z), 2.6 * dpr, 0, 7), c.fill(), c.stroke();
     c.fillStyle = "#3bb4e6"; // 물감 방울
     for (const [x, z] of game.drops?.() ?? []) c.beginPath(), c.arc(sx(x), sz(z), 1.8 * dpr, 0, 7), c.fill();
     c.fillStyle = "#fff"; // 친구

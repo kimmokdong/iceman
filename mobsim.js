@@ -75,10 +75,12 @@ export function mobSim({ core, holes, inside, obstacles = [], settleOnClose = fa
     slots,
     open,
     count: () => slots.filter(Boolean).length,
-    spit(people, count) {
+    // raid: [x, z]가 있으면 둘째 마리마다 그 둘레(봉인석 정원)에 내려놓는다
+    spit(people, count, raid = null) {
       const n = Math.max(0, Math.min(count, mobCap(people) - slots.filter(Boolean).length));
       for (let i = 0; i < n; i++) {
-        const a = i * Math.PI * 2 / count, x = Math.sin(a) * 2.8, z = Math.cos(a) * 2.8;
+        const [cx, cz] = raid && i % 2 ? raid : [0, 0],
+          a = i * Math.PI * 2 / count, x = cx + Math.sin(a) * 2.8, z = cz + Math.cos(a) * 2.8;
         slots[slots.indexOf(null)] = { x, z, hp: MOB.hp, origin: [x, z], target: null, goal: null, wait: MOB.every, stuck: 0, mark: [x, z] };
       }
     },

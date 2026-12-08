@@ -11,9 +11,9 @@ import { mobSim, MOB } from "./mobsim.js";
 import { puddleDrops, spiritDrops, COMBO, BONUS, SPIRIT, SPIRIT_SLOTS } from "./protocol.js";
 import { cheerFx } from "./cheer.js";
 import { chapterFlow } from "./flow.js";
-import { SEALS, SPRINGS, SPRING_REST, springAt, wakeSeals } from "./stage3map.js";
+import { BOSS as BOSS_AT, SEAL_AT, SEALS, SPRINGS, SPRING_REST, sealActive, springAt, wakeSeals, zoneShare } from "./stage3map.js";
 import { guideFx } from "./guide.js";
-import { advanceBoss, beginBoss, BOSS_RULE, freezeInRain, friendDistance, ORB, orbDistance, purifyHit, rainSpots, startBossAction, thaw } from "./bossfight.js";
+import { advanceBoss, beginBoss, BOSS_RULE, freezeInRain, friendDistance, ORB, orbDistance, purifyHit, rainSpots, sealHelp, shieldDistance, startBossAction, thaw } from "./bossfight.js";
 import { iceFigure } from "./bossart.js";
 import { sound } from "./sound.js";
 import { L } from "./lines.js"; // 게임 속 글은 대사.md에서 읽는다
@@ -283,7 +283,11 @@ export function paintGame({ scene, camera, controls, renderer, world, player, sk
     mobs = puddles || monsters; // 쏘아 맞히는 것(1장 웅덩이, 2장 몬스터)
   let toldPuddle = false,
     toldTree = false,
-    toldMob = false;
+    toldMob = false,
+    toldSeal = false, // 3장: 봉인석과 보호막 설명
+    shieldSaid = -Infinity, // 3장: 보호막을 쏘았을 때 안내(6초에 한 번)
+    sealClock = 0,
+    raidSaid = 0;
   const fx = cheerFx({ scene, camera });
   // 터진 자리 양옆에 방울 둘(혼자 놀기. 방에서는 서버가 방울 목록을 보낸다)
   const bonusDrops = (i, at) =>
@@ -480,6 +484,20 @@ export function paintGame({ scene, camera, controls, renderer, world, player, sk
     if (!state || !world.palace) return;
     const magic = boss?.stage !== 3 && state.stage === 3 && state.points < state.goal;
     if (!boss) guide.disable();
+    // 봉인석 안내: 보스가 처음 내려왔을 때, 켜진 봉인석이 꺼지거나 다시 켜질 때, 몬스터가 정원으로 갈 때
+    if (!watch && state.points < state.goal) {
+      const zone = (i) => ({ 구역: stage.zones[i] });
+      if (!boss) {
+        hud.say(L("H-31", "배의 반짝이는 구슬을 맞혀요!\n앞에서 쏴야 맞아요"), { kind: "goal", face: "joy", secs: 5 });
+        hud.say(L("H-32", "켜진 봉인석이 빛줄기로 도와줘요.\n정원 색을 지켜요!"), { kind: "goal", face: "cheer", secs: 5 });
+      } else if (boss.seals && state.seals) state.seals.forEach((on, i) => {
+        if (boss.seals[i] && !on) hud.say(L("H-33", "{구역} 봉인석이 꺼졌어요!\n정원을 다시 칠해요", zone(i)), { kind: "goal", face: "surprise", now: true });
+        else if (!boss.seals[i] && on) hud.say(L("H-34", "{구역} 봉인석이 다시 도와줘요!", zone(i)), { kind: "praise", face: "cheer" });
+      });
+      // 혼자 놀기는 같은 상태 객체를 고쳐 넘기므로 행동 번호로 한 번만 알린다
+      if (state.raid !== null && state.raid !== undefined && state.action === "mobs" && state.actionNo !== raidSaid && (raidSaid = state.actionNo))
+        hud.say(L("H-35", "몬스터가 {구역}으로 갔어요!\n봉인석을 지켜요", zone(state.raid)), { kind: "goal", face: "surprise", now: true });
+    }
     // 소리: 다른 학생이 구슬을 맞힘(교실 화면), 잉크 비 예고, 무지개 마법
     if (watch && boss && state.points > boss.points) sound.play("boss_hit", { cat: "crowd", volume: 1.4 });
     if (state.action !== bossAction && (bossAction = state.action) === "rain") sound.play("boss_rain");
@@ -592,6 +610,18 @@ export function paintGame({ scene, camera, controls, renderer, world, player, sk
     if (orb !== null) hit = { point: camera.position.clone().addScaledVector(forward, orb), cell: -1, orb: true };
     const rescue = aimFriend(forward, hit, start);
     if (rescue !== null) hit = { point: camera.position.clone().addScaledVector(forward, rescue), cell: -1, rescue: true };
+    // 3장 1단계: 보호막은 물감이 튕긴다(물감은 쓰지 않는다). 봉인석을 깨워야 한다고 알려 준다.
+    const shield = world.palace && !introStarted && !boss
+      ? shieldDistance(camera.position.toArray(), forward.toArray(), BOSS_AT, hit ? camera.position.distanceTo(hit.point) : RANGE * 2) : Infinity;
+    if (Number.isFinite(shield)) {
+      tip.getWorldPosition(from);
+      const to = camera.position.clone().addScaledVector(forward, shield);
+      shots.push({ ...shotLook(false), from: from.clone(), to, cell: -1, mob: -1, orb: false, impact: false, t: 0, dur: Math.max(0.12, from.distanceTo(to) / 38) });
+      sound.play("empty");
+      hud.shake();
+      if (clock() - shieldSaid > 6000) (shieldSaid = clock()), flash(L("H-30", "방패가 단단해요!\n정원을 칠해 봉인석을 깨워요"), { face: "worry", secs: 4 });
+      return;
+    }
     if (!hit) return flash(L("H-5", "너무 멀어요. 조금 더 다가가 봐요!"), { face: "surprise" });
     if (net && !core.occ[hit.cell]) hit.cell = -1;
     if (hit.cell >= 0 && flow.held(hit.cell)) {
@@ -623,13 +653,16 @@ export function paintGame({ scene, camera, controls, renderer, world, player, sk
     if (!net && openOrb) {
       const next = { ...boss };
       purifyHit(next);
-      setBoss(next);
-      if (next.points === next.goal) {
-        sim.clear();
-        monsters.setList([]);
-        onPurified?.();
-      }
+      soloPoints(next);
     }
+  }
+  // 혼자 놀기: 정화량이 바뀐 보스 상태를 받고, 다 찼으면 3장 끝으로
+  function soloPoints(next) {
+    setBoss(next);
+    if (next.points !== next.goal) return;
+    sim.clear();
+    monsters.setList([]);
+    onPurified?.();
   }
   let blocked = false;
 
@@ -776,10 +809,15 @@ export function paintGame({ scene, camera, controls, renderer, world, player, sk
         thaw(solo, clock());
         setFrozen(false);
       }
+      if (boss && boss.points < boss.goal && !blocked && !hud.settingsOpen() && hud.state() === "boss") {
+        const next = { ...boss };
+        if (sealHelp(next, dt * 1000, sealActive(things))) soloPoints(next);
+        else boss.sealClock = next.sealClock; // 바뀐 것이 없어도 봉인석 시계는 흐른다
+      }
       if (rainbow() && !blocked && !hud.settingsOpen() && hud.state() === "boss") {
         Object.assign(solo, { x: px, z: pz });
-        const event = advanceBoss(boss, dt * 1000, 1, watch ? [] : [solo]);
-        if (event?.action === "mobs") sim.spit(watch ? 0 : 1, BOSS_RULE.spitCount);
+        const event = advanceBoss(boss, dt * 1000, 1, watch ? [] : [solo], sealActive(things));
+        if (event?.action === "mobs") sim.spit(watch ? 0 : 1, BOSS_RULE.spitCount, boss.raid === null ? null : SEALS[boss.raid]);
         if (event?.rain) {
           core.drainRain(event.rain, BOSS_RULE.rainRadius);
           if (!watch && freezeInRain(solo, event.rain, clock())) setFrozen(true);
@@ -799,6 +837,17 @@ export function paintGame({ scene, camera, controls, renderer, world, player, sk
     }
     if (world.palace) {
       if (!blocked) rainClock += dt * 1000;
+      // 봉인석: 1단계에는 구역 진행만큼 밝아지고, 보스전에는 켜진 것이 보스에게 빛줄기를 쏜다
+      if ((sealClock -= dt) <= 0) {
+        sealClock = 0.5;
+        world.palace.charge(SEALS.map(([, , i]) => Math.min(1, zoneShare(things, i) / SEAL_AT)));
+        world.palace.support(boss && boss.points < boss.goal && hud.state() === "boss" ? boss.seals ?? sealActive(things) : null);
+      }
+      if (!toldSeal && !watch && aimed && walk && book && !blocked && !introStarted) {
+        toldSeal = true;
+        hud.say(L("H-28", "잉크 정령이 방패 속에 숨었어요!\n네 정원을 칠하면 봉인석이 켜져요"), { kind: "goal", face: "surprise", secs: 6 });
+        hud.say(L("H-29", "봉인석 넷이 다 켜지면\n방패가 깨져요!"), { kind: "goal", face: "joy", secs: 4 });
+      }
       const rain = rainbow() && hud.state() === "boss" && boss.rain;
       world.palace.rain(rain, rain ? Math.min(1, ((net ? rainClock : boss.actionClock) - boss.actionAt) / BOSS_RULE.rainMs) : 0);
     }
@@ -1054,8 +1103,8 @@ export function paintGame({ scene, camera, controls, renderer, world, player, sk
       }
       if (!boss) setBoss(beginBoss(1));
       Object.assign(boss, { stage: 3, points: boss.goal / 2, actionClock: 0, nextActionAt: BOSS_RULE.actionMs });
-      startBossAction(boss, action, 1, watch ? [] : [player.position]);
-      if (action === "mobs") sim.spit(1, BOSS_RULE.spitCount);
+      startBossAction(boss, action, 1, watch ? [] : [player.position], sealActive(things));
+      if (action === "mobs") sim.spit(1, BOSS_RULE.spitCount, boss.raid === null ? null : SEALS[boss.raid]);
       hud.state("boss");
       setBoss(boss);
     },

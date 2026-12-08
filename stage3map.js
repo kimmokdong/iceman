@@ -33,12 +33,20 @@ export function spot(random = Math.random) {
   }
 }
 
-// 되찾은 구역의 봉인석은 색을 또 빼앗겨도 꺼지지 않는다.
+export const SEAL_AT = 0.8; // 구역 진행이 이만큼이면 봉인석이 켜진다
+// 구역 진행 0~1(완성한 물체 비율)
+export function zoneShare(things, zone) {
+  let n = 0, d = 0;
+  for (const t of things) if (t.zone === zone) n++, (d += t.done);
+  return n ? d / n : 0;
+}
+// 보스전에서 봉인석마다 지금 켜져 있는지(색을 빼앗겨 80% 아래로 내려가면 꺼진다)
+export const sealActive = (things) => SEALS.map(([, , i]) => zoneShare(things, i) >= SEAL_AT);
+
+// 깨우기(1단계): 한 번 깨어난 봉인석은 보호막을 깬 채로 남는다.
 export function wakeSeals(things, lit) {
   return SEALS.flatMap(([, , i]) => {
-    if (lit[i]) return [];
-    let zone = things.filter((t) => t.zone === i);
-    if (!zone.length || zone.filter((t) => t.done).length / zone.length < 0.8) return [];
+    if (lit[i] || zoneShare(things, i) < SEAL_AT) return [];
     lit[i] = true;
     return [i];
   });

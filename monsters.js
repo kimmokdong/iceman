@@ -120,6 +120,7 @@ export function monsterField({ scene, holes, floorY = () => 0, max = MOB.max }) 
       if (p?.on) p.wob = 1;
     },
     hp: (i) => (items[i]?.on ? items[i].hp : 0),
+    spots: () => items.flatMap((p) => (p.on ? [[p.x, p.z]] : [])), // 미니맵
     near(x, z, r) {
       return items.some((p) => p.on && Math.hypot(p.x - x, p.z - z) < r);
     },
