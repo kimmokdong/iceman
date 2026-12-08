@@ -1,13 +1,14 @@
-/* 입장 화면(학생)과 선생님 화면. 종이 동화책 느낌: 크림색 종이, 진한 보라 글자, 큰 버튼(전자칠판·태블릿 손가락) */
-.teacher, #entry { --ink: #3b3145; --paper: #fbf6ec; --edge: #e6dccb; --gold: #e2b55a; --dim: #b9aebf; font-family: "Malgun Gothic", sans-serif; color: var(--ink); }
+/* 입장 화면(학생)과 선생님 화면. 게임 HUD와 같은 재료: 고운 글꼴, 종이 카드·리본·이름표 그림, 크림색 종이, 진한 보라 글자, 큰 버튼(전자칠판·태블릿 손가락) */
+@font-face { font-family: "Gowun Batang"; font-weight: 700; font-style: normal; font-display: swap; src: url("/assets/fonts/GowunBatang-Bold.woff2") format("woff2"); }
+@font-face { font-family: "Gowun Dodum"; font-weight: 400; font-style: normal; font-display: swap; src: url("/assets/fonts/GowunDodum-Regular.woff2") format("woff2"); }
+.teacher, #entry { --ink: #3b3145; --paper: #fbf6ec; --edge: #e6dccb; --gold: #e2b55a; --dim: #b9aebf;
+  --story: "Gowun Batang", "Batang", serif; --talk: "Gowun Dodum", "Malgun Gothic", sans-serif; font-family: var(--talk); color: var(--ink); }
 body.teacher { margin: 0; min-height: 100vh; background: #2c2f4a; }
 /* 선생님: 움직이는 배경과 시작 메뉴 */
 .backdrop { position: fixed; inset: 0; z-index: -1; overflow: hidden; background: #2c2f4a; }
 .backdrop::before { content: ""; position: absolute; inset: -6%; background: url("/assets/village-illustration.webp") center / cover; animation: drift 40s ease-in-out infinite alternate; }
 .backdrop .snow { position: absolute; inset: 0; width: 100%; height: 100%; }
-body.inRoom .backdrop::before { filter: blur(3px) brightness(1.15) saturate(.6); opacity: .35; animation: none; }
-body.inRoom { background: #e9e3f0; }
-body.inRoom .backdrop { background: #e9e3f0; }
+body.inRoom .backdrop::before { filter: brightness(.8) saturate(.9); }
 @keyframes drift { from { transform: scale(1.04) translate(-2%, 1%); } to { transform: scale(1.12) translate(2%, -1.5%); } }
 @media (prefers-reduced-motion: reduce) { .backdrop::before { animation: none; } }
 #title { min-height: 100vh; display: grid; place-content: center; justify-items: center; gap: 18px; text-align: center; padding: 24px; background: radial-gradient(ellipse 60% 45% at 50% 50%, rgba(40, 28, 60, .55), transparent 75%); }
@@ -107,3 +108,40 @@ button.big.on { background: #8d7ea0; color: #fff; }
 #entry .row button[aria-pressed="true"] { border-color: var(--ink); box-shadow: 0 0 0 2px var(--gold); }
 #entry .row .swatch { width: 48px; padding: 0; }
 @media (max-width: 560px) { #entry .look { grid-template-columns: 1fr; justify-items: center; } }
+
+/* ── 대기방: 게임 HUD 느낌(움직이는 마을 위에 종이 카드, 리본 제목, 이름표) ── */
+#room[data-phase="wait"] .bar { position: relative; justify-content: flex-end; padding-top: 100px; }
+#room[data-phase="wait"] .bar .title { position: absolute; left: 50%; top: 14px; translate: -50% 0; max-width: 94vw; flex: none; height: 76px; display: flex; align-items: center; padding: 0 6px 12px;
+  border-style: solid; border-color: transparent; border-width: 0 76px; border-image: url("/assets/ui/talk/ribbon.png") 0 240 fill stretch;
+  color: #fff6e2; font: 700 24px var(--story); white-space: nowrap; filter: drop-shadow(0 5px 8px rgba(40, 30, 50, .35)); }
+.bar .online, .bar button, .bar .clsEdit { filter: drop-shadow(0 3px 4px rgba(40, 30, 50, .3)); }
+.bar .clsEdit { padding: 4px 10px; border-radius: 12px; background: var(--paper); }
+.wait { padding: 10px 34px; border: 23px solid transparent; border-image: url("/assets/ui/home/card-paper.png") 100 fill stretch;
+  justify-self: center; filter: drop-shadow(0 10px 24px rgba(20, 10, 40, .45)); }
+.wait .code { font-family: var(--story); color: #4a3560; }
+.wait .join > p:first-child { font: 700 24px var(--story); }
+button.big, .wait .link button { font-family: var(--story); box-shadow: inset 0 -4px 0 rgba(120, 80, 20, .25), 0 4px 12px rgba(20, 10, 40, .3); }
+.roster { padding: 0 8px; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
+.roster li { white-space: nowrap; }
+.roster li { min-height: 54px; display: grid; place-items: center; padding: 6px 30px 8px 18px; border: solid transparent; border-width: 0 16px; border-image: url("/assets/ui/talk/chip.png") 0 60 fill stretch;
+  border-radius: 0; background: none; color: var(--dim); filter: drop-shadow(0 3px 4px rgba(40, 30, 50, .35)); }
+.roster li::before { content: ""; position: absolute; left: -6px; top: 50%; width: 28px; height: 28px; translate: 0 -50%; background: url("/assets/ui/icon-snowman.png") center / contain no-repeat; opacity: .45; }
+.roster li.on { background: none; box-shadow: none; color: var(--ink); }
+.roster li.on::before { opacity: 1; }
+.roster li button { top: 50%; translate: 0 -50%; right: -4px; }
+#room[data-phase="wait"] .buttons { padding: 10px 18px; border-radius: 20px; background: rgba(251, 246, 236, .92); justify-self: center; box-shadow: 0 6px 20px rgba(20, 10, 40, .35); }
+
+/* ── 게임 중(교실 화면을 같은 탭에): 3D 화면을 꽉 채우고 선생님 단추는 아래쪽 접이식 막대 ── */
+#stage { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; z-index: 0; background: #2c2f4a; }
+#stage[hidden], .panelToggle { display: none; }
+body.live .backdrop { display: none; }
+body.live #room { position: fixed; inset: auto 0 0 0; z-index: 10; min-height: 0; display: block; padding: 0; pointer-events: none; }
+body.live #room > * { pointer-events: auto; }
+body.live #room :is(.wait, .play, .cut, .sceneName, .roster, .lightCount, .bar .clsEdit, [name=clsSave], .bar .title) { display: none; }
+body.live #room .bar { position: fixed; left: 12px; bottom: 88px; padding: 0; gap: 8px; font-size: 16px; }
+body.live #room .bar .online { font-size: 15px; }
+body.live .panelToggle { display: block; }
+body.live #room .buttons { justify-content: flex-start; flex-wrap: wrap; gap: 8px; margin: 0 12px 12px; padding: 8px; border-radius: 16px; background: rgba(251, 246, 236, .9); box-shadow: 0 4px 16px rgba(20, 10, 40, .35); width: max-content; max-width: calc(100vw - 24px); }
+body.live #room .buttons button.big { min-height: 52px; padding: 0 18px; font-size: 18px; }
+body.live #room.folded .buttons, body.live #room.folded .bar > :not(.panelToggle, .online) { display: none; }
+body.live #room.folded .bar { bottom: 12px; }

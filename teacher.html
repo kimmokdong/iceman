@@ -25,12 +25,15 @@
       <button class="big" name="make" type="button">방 만들기</button>
       <button class="back" name="back" type="button">← 처음으로</button>
     </main>
+    <!-- 시작하면 같은 탭에 교실 화면(3D, 음악·컷신 소리)을 띄우고 선생님 단추는 그 위에 접이식 막대로 둔다 -->
+    <iframe id="stage" title="교실 화면" allow="autoplay; fullscreen" hidden></iframe>
     <main id="room" hidden>
       <header class="bar">
         <b class="title"></b>
         <label class="clsEdit">학급 이름<input name="clsName" maxlength="20" placeholder="예: 4학년 2반" autocomplete="off" /></label>
         <button name="clsSave" type="button">바꾸기</button>
-        <span class="online"></span><button name="watch" type="button">교실 화면 열기</button><button name="close" type="button">방 닫기</button>
+        <span class="online"></span><button name="close" type="button">방 닫기</button>
+        <button class="panelToggle" name="panel" type="button" aria-expanded="true">선생님 메뉴 접기</button>
       </header>
       <section class="wait">
         <div class="qr" aria-label="입장 QR 코드"></div>
@@ -38,7 +41,7 @@
           <p>QR을 찍거나 링크로 들어와요</p>
           <div class="code" aria-label="방 번호"></div>
           <p class="link"><output class="url"></output><button name="copy" type="button">링크 복사</button></p>
-          <p class="hint">들어온 친구 이름을 확인하고 「시작」을 눌러요. 이상한 이름은 ×로 내보낼 수 있어요.</p>
+          <p class="hint">들어온 친구 이름을 확인하고 「시작」을 눌러요. 이상한 이름은 ×로 내보낼 수 있어요.<br />시작하면 이 화면이 교실 화면(음악·컷신 소리)으로 바뀌어요. 전자칠판이나 TV에 띄워 두세요.</p>
         </div>
       </section>
       <section class="play">

@@ -216,6 +216,7 @@ export class Room {
       token: this.teacherToken,
       cls: this.cls,
       names: this.seats.map((s) => (s.gone ? null : s.name)), // 내보낸 자리는 null
+      trial: this.seats.some((s) => s.trial), // 시험 모드(선생님 혼자): 교실 화면을 띄우지 않는다
       taken: this.seats.map((s) => !!s.token),
       online: this.seats.map((s) => !!s.ws),
       locked: this.locked,

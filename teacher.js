@@ -81,7 +81,7 @@ function show(m) {
   create.hidden = true;
   room.hidden = !m;
   document.body.classList.toggle("inRoom", !!m);
-  if (!m) return;
+  if (!m) return liveView(false);
   joinLink(m.code);
   let online = m.online.filter(Boolean).length;
   room.dataset.phase = m.phase;
@@ -129,6 +129,7 @@ function show(m) {
   room.querySelector("[name=lock]").classList.toggle("on", m.locked);
   room.querySelector("[name=pause]").textContent = m.paused ? "재개" : "일시정지";
   room.querySelector(".trial").hidden = m.phase !== "wait";
+  liveView(m.phase !== "wait" && !m.trial);
 }
 // 학생 입장 링크와 QR: 같은 주소의 play.html?c=방번호
 let linkFor = "";
@@ -157,7 +158,29 @@ function drawQr(box, url) {
   qr.make();
   box.innerHTML = qr.createSvgTag({ cellSize: 8, margin: 0, scalable: true });
 }
-room.querySelector("[name=watch]").addEventListener("click", () => window.open("./stage.html?watch=room", "_blank", "noopener"));
+// 교실 화면: 시작하면(시험 모드가 아니면) 같은 탭에 띄운다. 새 창은 브라우저가 막을 수 있고, 따로 열기를 잊으면 음악·컷신 소리가 아무 데서도 나지 않았다.
+const stage = $("#stage"), panelBtn = room.querySelector("[name=panel]");
+function liveView(on) {
+  document.body.classList.toggle("live", on);
+  stage.hidden = !on;
+  if (on && !stage.src) {
+    stage.src = "./stage.html?watch=room";
+    // 교실 화면을 누른 뒤에도 단축키(스페이스: 일시정지)가 듣게 한다(같은 출처)
+    stage.addEventListener("load", () => stage.contentWindow.addEventListener("keydown", hotkey));
+  }
+  if (!on && stage.src) stage.removeAttribute("src");
+}
+function hotkey(e) {
+  if (e.code !== "Space" || e.repeat || !state || !["play", "boss"].includes(state.phase) || e.target.closest?.("input, textarea")) return;
+  e.preventDefault();
+  net.send({ t: "pause", v: !state.paused });
+}
+addEventListener("keydown", hotkey);
+panelBtn.addEventListener("click", () => {
+  const open = room.classList.toggle("folded");
+  panelBtn.setAttribute("aria-expanded", String(!open));
+  panelBtn.textContent = open ? "선생님 메뉴" : "선생님 메뉴 접기";
+});
 room.querySelector("[name=lock]").addEventListener("click", () => net.send({ t: "lock", v: !state.locked }));
 // 시험 모드: 명단 밖 「선생님」 자리로 새 탭(학생 화면)을 열고 시작한다. 팝업 막힘을 피하려고 누른 순간 빈 탭부터 연다.
 let trialTab = null;
