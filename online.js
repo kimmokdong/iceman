@@ -88,6 +88,7 @@ export function onlineRoom({ net, welcome, scene, camera, game, hud, setPos, pla
   }
 
   function welcomeAgain(w) {
+    game.setBrush?.(w.brush);
     phase = w.phase;
     paused = w.paused;
     setPeers(w.peers);
@@ -161,6 +162,8 @@ export function onlineRoom({ net, welcome, scene, camera, game, hud, setPos, pla
       switch (m.t) {
         case "welcome":
           return welcomeAgain(m); // 다시 붙음
+        case "brush":
+          return game.setBrush?.(m.brush);
         case "peers":
           return setPeers(m.list);
         case "thing":

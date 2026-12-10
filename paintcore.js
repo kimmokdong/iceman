@@ -8,6 +8,10 @@ export const CELL = 0.5,
   BRUSH = { reach: 1.7, spread: 0.9 }, // 한 발: 표면을 따라 번지는 최대 거리(평균 약 1.5m), 번지는 시간(초)
   TIERS = [0.3, 0.6, 0.9]; // 가까운 배경이 한 겹씩 물드는 진행(PRD 8-1)
 
+// 소인원 버프: 12명보다 적으면 한 발의 넓이가 "12 ÷ 인원"배(최대 3배)가 되게 번지는 거리를 늘린다.
+// 장을 시작할 때 인원으로 서버가 정해 welcome으로 알린다(서버·학생 화면·봇이 같은 값으로 칠해야 같은 그림이 된다).
+export const brushFor = (people) => Math.round(BRUSH.reach * Math.sqrt(Math.min(3, Math.max(1, 12 / Math.max(1, people)))) * 100) / 100;
+
 export const hash = (i, j, k, s) => {
   let h = Math.imul(i, 374761393) ^ Math.imul(j, 668265263) ^ Math.imul(k, 1274126177) ^ Math.imul(s, 2246822519);
   h = Math.imul(h ^ (h >>> 13), 3266489917);
@@ -41,6 +45,7 @@ const now = typeof performance !== "undefined" ? () => performance.now() : () =>
  * @param zones 구역 이름 목록(물체의 다섯째 값이 구역 번호), 또는 구역 경계 z(내림차순, 마지막은 -Infinity)
  */
 export function paintCore({ min, cells, occ, floorY = () => 0, things: list = [], backdrop: tiers = [], zones = [-Infinity] }) {
+  let brush = BRUSH.reach; // 한 발이 번지는 거리(setBrush로 바꾼다)
   const [MX, MY, MZ] = min,
     [NX, NY, NZ] = cells,
     value = new Uint8Array(NX * NY * NZ),
@@ -399,7 +404,10 @@ export function paintCore({ min, cells, occ, floorY = () => 0, things: list = []
     wet,
     // 한 발: 맞은 칸에서 번짐을 시작한다. 씨앗은 설계 3-3의 hash(방, 학생, 발 번호)를 쓴다.
     // age(초): 사건이 이미 지난 시간(늦게 받은 남의 발). 그만큼 번짐을 앞당긴다.
-    hit(n, seed, reach = BRUSH.reach, dur = BRUSH.spread, age = 0) {
+    setBrush(r) {
+      if (r > 0) brush = r;
+    },
+    hit(n, seed, reach = brush, dur = BRUSH.spread, age = 0) {
       if (n < 0 || n >= value.length) return null;
       let f = flood([n], reach, () => true, seed);
       grow(f, dur, age);

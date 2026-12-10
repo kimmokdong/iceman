@@ -95,7 +95,8 @@ async function runRoom(r) {
     phase = "wait",
     boss = null,
     springs = [],
-    rainAt = 0, lateWs, lateStarted = false, lateSnap;
+    rainAt = 0, lateWs, lateStarted = false, lateSnap,
+    brush; // 서버가 알린 이번 장의 붓 범위(welcome·brush 메시지)
   const frozen = new Map(), lateHeard = [];
   out.chapters = [ch];
   const done = new Set(),
@@ -194,6 +195,7 @@ async function runRoom(r) {
         if (m.shield) fest.shields++;
       }
       if (fest && i === 0 && m.t === "festivalTime") fest.timeLeft = m.end && Math.round((m.end - Date.now()) / 1000);
+      if (i === 0 && m.brush) brush = m.brush;
       if (m.t === "cutscene" && m.id === "prologue") bot.prologueAt = m.at;
       if (ceremony && m.t === "countdown") bot.countAt = m.at;
       if (ceremony && m.t === "cutscene" && m.id === "lightUp") bot.lightAt = m.at;
@@ -559,6 +561,8 @@ async function runRoom(r) {
   // 방에 들어간 브라우저처럼 완성·되돌림은 서버 판정(apply)을 따른다. 빼앗기는 차례를 타므로 차례대로 적용한다.
   const bake = C.bake,
     replay = paintCore({ min: bake.min, cells: bake.cells, occ: bake.occ, things: bake.things, backdrop: bake.backdrop, zones: bake.zones });
+  replay.setBrush(brush);
+  ch.brush = brush;
   // 사건 사이에 무작위로 조금씩 번지게 한다: 서버·학생 화면마다 번짐 진행이 달라도 같은 그림이 되는지(빼앗기의 settle)
   function applyEvents(core, events) {
     for (let [k, e, d] of events) {

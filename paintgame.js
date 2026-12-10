@@ -2,7 +2,7 @@ import * as T from "three";
 import { uni } from "./art.js";
 import { floorY } from "./world.js";
 import { pageCard } from "./pagecard.js";
-import { paintCore, CELL } from "./paintcore.js";
+import { paintCore, CELL, brushFor } from "./paintcore.js";
 import { progressStrip } from "./strip.js";
 import { createHud } from "./hud.js";
 import { puddleField } from "./puddles.js";
@@ -111,6 +111,7 @@ export function paintGame({ scene, camera, controls, renderer, world, player, sk
     backdrop: stage?.backdrop ?? [],
     zones: stage?.zones ?? [-Infinity],
   });
+  if (!net) core.setBrush(brushFor(1)); // 혼자 놀기: 1명 기준 붓 범위(방에서는 서버가 정해 알려 준다)
   const data = core.value,
     occ = core.occ,
     cell = core.cell,
@@ -279,7 +280,7 @@ export function paintGame({ scene, camera, controls, renderer, world, player, sk
   const puddles = world.puddles && puddleField({ scene, list: world.puddles, floorY: (x, z) => floorY(Math.hypot(x, z)), local: !net });
   // ── 잉크 몬스터(2장): 방에서는 서버가 움직이고, 혼자 할 때는 mobsim을 여기서 돌린다 ──
   const monsters = world.holes && monsterField({ scene, holes: world.holes, floorY: (x, z) => floorY(Math.hypot(x, z)) }),
-    sim = monsters && !net ? mobSim({ core, holes: world.holes, inside: world.inside, obstacles: world.obstacles, settleOnClose: !world.palace }) : null,
+    sim = monsters && !net ? mobSim({ core, holes: world.holes, inside: world.inside, obstacles: world.obstacles, settleOnClose: !world.palace, ease: !world.palace }) : null,
     mobs = puddles || monsters; // 쏘아 맞히는 것(1장 웅덩이, 2장 몬스터)
   let toldPuddle = false,
     toldTree = false,
@@ -1001,6 +1002,7 @@ export function paintGame({ scene, camera, controls, renderer, world, player, sk
       });
     },
     // 남의 발: from(쏜 학생 자리)에서 방울이 날아가 닿으면 번진다. 이미 오래된 발은 날지 않고 바로 번진다.
+    setBrush: (r) => core.setBrush(r), // 방: 서버가 정한 이번 장의 붓 범위
     remoteShot({ cell, seed, age = 0, from, big = false }) {
       if (big) return bloom(cell, seed, age, true);
       centre(cell, at);

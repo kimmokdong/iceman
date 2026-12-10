@@ -2,7 +2,7 @@
 // 서버가 정한다: 위치(속도 상한·지도 경계), 발사 허용, 완성·배경 판정, 물감 양, 방울 줍기와 다시 생기기.
 import { randomBytes, randomInt } from "node:crypto";
 import { deflateSync } from "node:zlib";
-import { paintCore } from "../paintcore.js";
+import { paintCore, brushFor } from "../paintcore.js";
 import * as map1 from "../stage1map.js";
 import * as map2 from "../stage2map.js";
 import * as map3 from "../stage3map.js";
@@ -17,6 +17,7 @@ const MAPS = { 1: map1, 2: map2, 3: map3 }; // 장 번호 → 지도 모양(걸�
 const PALACE_WAVE_MS = CUTS.ch3end.events.find((e) => e.name === "bloomWave").at * 1000;
 
 const L = P.LIMITS,
+  MIN_DROPS = 30, // 인원이 적어도 이만큼은 깐다(혼자 놀기 paintgame.js DROPS와 같은 값)
   MAX_DROPS = 90, // 지도가 넓어져 늘렸다(paintgame.js와 같은 값)
   RESPAWN = 6, // 주운 방울이 다른 곳에 다시 생기기까지(초)
   STARVE = 10, // 물감 3 아래로 이만큼(초) 지나면 6을 준다
@@ -82,7 +83,7 @@ export class Room {
     this.combos = []; // 최근 터진 자리(쉬는 시간)
     for (let d of this.drops) Object.assign(d, { on: false, wait: 0 });
     this.puddles = (map.PUDDLES ?? []).map(([x, z]) => ({ x, z, hp: PUDDLE_HP, wait: 0 }));
-    this.mobs = map.HOLES ? mobSim({ core: this.core, holes: map.HOLES, inside: map.inside, obstacles: this.obstacles, settleOnClose: n === 2 }) : null;
+    this.mobs = map.HOLES ? mobSim({ core: this.core, holes: map.HOLES, inside: map.inside, obstacles: this.obstacles, settleOnClose: n === 2, ease: n === 2 }) : null;
     this.mobsShown = false;
     this.dropsDirty = true;
   }
@@ -140,6 +141,7 @@ export class Room {
     let n = this.n + 1;
     if (!this.bakes[n] || !MAPS[n]) return this.setPhase("next");
     this.setChapter(n);
+    this.setBrush();
     this.cut = null;
     this.phase = "play";
     for (let s of this.seats) if (s.token) this.spawnAt(s), (s.ammo = Math.max(L.start, s.ammo)), (s.starve = 0);
@@ -241,6 +243,8 @@ export class Room {
     if (m.t === "lock") this.locked = !!m.v;
     else if (m.t === "start" && this.phase === "wait") {
       this.phase = "play";
+      this.setBrush();
+      this.broadcast({ t: "brush", brush: this.brush });
       this.startCut("prologue"); // 프롤로그(PRD 9장)가 끝나면 1장 플레이
     } else if (m.t === "pause") {
       this.paused = !!m.v;
@@ -340,6 +344,11 @@ export class Room {
     this.broadcast({ t: "peers", list: this.peers() }, seat);
     return seat;
   }
+  // 이번 장의 붓 범위(소인원 버프): 장을 시작할 때 인원으로 정하고 장이 끝날 때까지 그대로 둔다
+  setBrush() {
+    this.brush = brushFor(this.online().length);
+    this.core.setBrush(this.brush);
+  }
   welcome(seat) {
     return {
       t: "welcome",
@@ -360,6 +369,7 @@ export class Room {
       seed: this.seed,
       phase: this.phase,
       chapter: this.n,
+      brush: this.brush,
       paused: this.paused,
       peers: this.peers(),
       drops: this.dropList(),
@@ -656,7 +666,7 @@ export class Room {
   }
   dropList = () => this.drops.map((d) => (d.on ? [Math.round(d.x * 100) / 100, Math.round(d.z * 100) / 100] : 0));
   updateDrops(dt) {
-    let want = Math.min(MAX_DROPS, Math.ceil(this.online().length * (this.map.DROP_RATE ?? 1.5)));
+    let want = Math.min(MAX_DROPS, Math.max(MIN_DROPS, Math.ceil(this.online().length * (this.map.DROP_RATE ?? 1.5))));
     this.drops.forEach((d, i) => {
       if (d.bonus) return;
       if (i >= want) {

@@ -3,7 +3,7 @@ import { part, merge, mergeMesh, material, shape as g, rng, uni } from "./art.js
 import { paperPine, paperRidges } from "./popup.js";
 import { castleGate } from "./landmarks.js";
 import { lantern, cookie, giftBox } from "./spirits.js";
-import { HALF, PLAZA, ZONES, QUAD, HOLES, SEALS, SPRINGS, BOSS, FACE, DROP_RATE, spawn, inside, spot, zoneAt } from "./stage3map.js";
+import { HALF, PLAZA, ZONES, QUAD, HOLES, SEALS, SPRINGS, BOSS, FACE, spawn, inside, spot, zoneAt } from "./stage3map.js";
 import { BOSS_Y } from "./bossfight.js";
 import { bossArt } from "./bossart.js";
 import { L } from "./lines.js"; // 게임 속 글은 대사.md에서 읽는다
@@ -983,7 +983,7 @@ export function buildPalace(scene) {
       goal: L("C3-목표", "네 구역의 봉인석을 깨워요!"),
       zones: ZONES, view: { pos: [0, 132, 82], target: [0, 0, 6] },
       min: [-74, -1, -60], cells: [296, 42, 264],
-      things, backdrop, spot, drops: Math.ceil(DROP_RATE),
+      things, backdrop, spot,
     },
   };
 }

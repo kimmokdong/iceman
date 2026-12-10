@@ -1,7 +1,8 @@
 // 잉크 몬스터 움직임(PRD 6-4, 7-5, 11장). Three.js 없음: 서버와 혼자 놀기가 같이 쓴다(flow.js처럼).
 // 아직 색이 없는 구역의 잉크 맨홀에서 나와, 가까운 색이 돌아온 물체로 초속 1.2m로 기어가 그 색을 빼앗는다.
 // 3번 맞히면 정화(방울 2개). 구역 진행이 80%가 되면 그 구역 맨홀은 닫히고 다시 열리지 않는다.
-// 수는 "4 + 인원 × 0.3, 최대 12"(PRD 7-5).
+// 수는 "인원 ÷ 3(올림) + 1, 최소 2, 최대 12"(PRD 7-5): 한 사람이 감당하는 몬스터가 인원과 상관없이 비슷하게.
+// 막힘 방지: 칠하는 동안 완성 물체 수의 최고 기록이 60초 동안 안 늘면 쉰다(새로 안 나오고 안 빼앗는다). 기록이 물체 수의 3%만큼 더 오르면 다시 움직인다.
 export const MOB = {
   max: 12,
   hp: 3,
@@ -14,18 +15,25 @@ export const MOB = {
   close: 0.8, // 구역 진행이 이만큼이면 맨홀이 닫힌다
   clearAfter: 20, // 마지막 맨홀이 닫힌 뒤 남은 몬스터가 사라질 때까지(초)
   look: 22, // 이만큼(m) 안의 색 있는 물체를 노린다
+  stall: 60, // 최고 기록이 이만큼(초) 안 늘면 쉰다
+  resume: 0.03, // 쉬다가 기록이 물체 수의 이 비율만큼 더 오르면 다시 움직인다
   body: 0.45, // 몸 반지름(m, 맞히기는 조금 넓게)
   id: 254, // 칠하기 묶음에서 빼앗기 사건의 학생 번호 자리(함께 쏘기 255처럼)
 };
-export const mobCap = (people) => Math.min(MOB.max, 4 + Math.floor(people * 0.3));
+export const mobCap = (people) => Math.max(2, Math.min(MOB.max, Math.ceil(people / 3) + 1));
+// 소인원 버프(2장): 12명보다 적으면 그만큼 느리게 나오고 느리게 빼앗는다(8명 1.5배, 6명 2배, 4명 이하 3배)
+export const mobEase = (people) => Math.min(3, Math.max(1, 12 / Math.max(1, people)));
 
 // holes: [[x, z, 구역]], inside(x, z): 걸을 수 있는 땅, obstacles: [[x, z, r]], random: 0~1
-export function mobSim({ core, holes, inside, obstacles = [], settleOnClose = false, random = Math.random }) {
+export function mobSim({ core, holes, inside, obstacles = [], settleOnClose = false, ease = false, random = Math.random }) {
   const things = core.things,
     slots = Array(MOB.max).fill(null),
     open = holes.map(() => true);
   let spawnT = MOB.first,
-    closedT = 0;
+    closedT = 0,
+    best = 0, // 완성 물체 수의 최고 기록
+    stallT = 0,
+    restUntil = -1; // 0 이상이면 쉬는 중: 완성 물체가 이만큼 되면 다시 움직인다
   // 빼앗기는 칸이 속한 첫 물체를 따른다(paintcore.drain): 다른 물체와 겹친 칸은 빼고 고른다(그 물체가 되돌림 판정을 받게)
   const samplesOf = (t) => {
     let own = t.samples.filter((n) => things.find((o) => o.own.has(n)) === t);
@@ -86,7 +94,8 @@ export function mobSim({ core, holes, inside, obstacles = [], settleOnClose = fa
     },
     // 사건을 돌려준다: drains [{cell, seed, near}](이미 core에 적용함, near: 끝 상태로 마친 번짐 범위), holes(맨홀이 닫혔으면 true)
     update(dt, people, gatesOpen = true) {
-      const out = { drains: [], holes: false };
+      const out = { drains: [], holes: false },
+        slow = ease ? mobEase(people) : 1;
       if (gatesOpen) holes.forEach((h, i) => {
         if (open[i] && zoneDone(h[2]) >= MOB.close) (open[i] = false), (out.holes = true);
       });
@@ -95,8 +104,17 @@ export function mobSim({ core, holes, inside, obstacles = [], settleOnClose = fa
         slots.fill(null);
         return out;
       }
-      if (gatesOpen && (spawnT -= dt) <= 0) {
-        spawnT = MOB.spawn;
+      if (gatesOpen) {
+        let done = 0;
+        for (let t of things) if (t.done) done++;
+        if (restUntil >= 0) {
+          if (done >= restUntil) (restUntil = -1), (best = done), (stallT = 0);
+        } else if (done > best) (best = done), (stallT = 0);
+        else if ((stallT += dt) >= MOB.stall) restUntil = Math.min(things.length, best + Math.ceil(things.length * MOB.resume));
+      }
+      const resting = gatesOpen && restUntil >= 0; // 보스전(gatesOpen 아님)에서는 쉬지 않는다
+      if (gatesOpen && !resting && (spawnT -= dt) <= 0) {
+        spawnT = MOB.spawn * slow;
         let free = slots.indexOf(null),
           gates = open.map((o, i) => (o ? i : -1)).filter((i) => i >= 0);
         if (free >= 0 && gates.length && slots.filter(Boolean).length < mobCap(people)) {
@@ -118,8 +136,8 @@ export function mobSim({ core, holes, inside, obstacles = [], settleOnClose = fa
           gz = t.z + ((m.z - t.z) / d) * reach;
           // 닿았으면 그 물체 표본 칸 하나를 골라 둘레 색을 빼앗는다
           if (d <= reach + 0.3) {
-            if (!sealed && (m.wait -= dt) <= 0) {
-              m.wait = MOB.every;
+            if (!sealed && !resting && (m.wait -= dt) <= 0) {
+              m.wait = MOB.every * slow;
               let own = (t.ownSamples ??= samplesOf(t)),
                 cell = own[Math.floor(random() * own.length)],
                 seed = Math.floor(random() * 4294967296) >>> 0;
