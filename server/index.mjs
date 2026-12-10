@@ -12,6 +12,7 @@ import { WebSocketServer } from "ws";
 import { parseBake } from "../paintcore.js";
 import * as P from "../protocol.js";
 import { Room } from "./room.mjs";
+import { CAP, seats } from "./capacity.mjs";
 
 const PORT = +(process.env.PORT || 5179),
   ROOT = fileURLToPath(new URL("..", import.meta.url)),
@@ -89,6 +90,30 @@ const clientIp = (req) => {
 
 // ── 방 목록 ──
 const rooms = new Map();
+
+// ── 서버 여유(server/capacity.mjs): 같은 서버의 캠프젤리가 세 게임의 부하를 한 장부로 센다 ──
+// PEER_STATUS_URL = 캠프젤리 /healthz. 없거나 못 읽으면 이 게임 한도만 지킨다. 젤리는 이 서버의 /status를 10초마다 읽는다.
+const PEER_URL = process.env.PEER_STATUS_URL || "";
+let peer = null,
+  peerAt = -Infinity,
+  peerBusy = null;
+function refreshPeer(force) {
+  if (peerBusy) return peerBusy;
+  if (!PEER_URL || (!force && Date.now() - peerAt < 10000)) return Promise.resolve();
+  peerAt = Date.now();
+  return (peerBusy = fetch(PEER_URL, { signal: AbortSignal.timeout(1500) })
+    .then((r) => r.json())
+    .then((b) => (peer = [b?.capacity, b?.limit, b?.available].every(Number.isFinite) ? b : null))
+    .catch(() => (peer = null))
+    .finally(() => (peerBusy = null)));
+}
+// 장부를 읽은 뒤에 이어 하는 일의 예외가 서버를 내리지 않게 한다
+const after = (p, f) => p.then(f).catch((e) => console.error("서버 여유 처리 오류:", e.message));
+const playing = () => [...rooms.values()].reduce((n, r) => n + r.online().length, 0);
+// 부하(명): 아직 모이는 대기실 방은 만든 뒤 10분 동안 정원만큼 찬 것으로 센다
+const ownLoad = (now = Date.now()) =>
+  [...rooms.values()].reduce((n, r) => n + (r.phase === "wait" && now - (r.openedAt ?? 0) < CAP.reserveMs ? Math.max(r.online().length, CAP.seat) : r.online().length), 0);
+const status = () => ({ rooms: rooms.size, players: playing(), load: ownLoad(), ...seats(ownLoad(), L.rooms - rooms.size, peer) });
 function newCode() {
   for (;;) {
     let c = String(randomInt(1000, 10000));
@@ -156,6 +181,9 @@ function onConnection(ws, req) {
     switch (m.t) {
       case "ping":
         return send({ t: "pong", c: m.c, s: Date.now() });
+      // 시작 메뉴: 서버 여유. 선생님이 지금 방을 만들지 정할 때 본다
+      case "load":
+        return after(refreshPeer(), () => send({ t: "load", ...status() }));
       // 선생님: 방 만들기
       case "create": {
         let wait = waitFor(ip);
@@ -168,15 +196,19 @@ function onConnection(ws, req) {
           return send({ t: "error", why: "pass", secs: waitFor(ip) });
         }
         fails.delete(ip);
-        if (me.teacher) return; // 이미 방을 연 연결(만들기를 두 번 누름)
-        if (rooms.size >= L.rooms) return send({ t: "error", why: "rooms" });
-        leave();
-        let room = new Room({ code: newCode(), cls: clean(m.cls) || "우리 반", bakes, onEmpty: removeRoom });
-        rooms.set(room.code, room);
-        console.log(`방 ${room.code} 열림 (방 ${rooms.size}개)`);
-        me.room = room;
-        me.teacher = true;
-        return room.attachTeacher(ws);
+        // 새 방이 정원까지 차도 서버 허가선을 넘지 않을 때만 연다(캠프젤리 장부를 방금 값으로 다시 읽는다). 이미 열린 방의 입장은 막지 않는다
+        return after(refreshPeer(true), () => {
+          if (me.teacher || ws.readyState !== 1) return; // 이미 방을 연 연결(만들기를 두 번 누름), 그새 끊긴 연결
+          if (status().state === "full") return send({ t: "error", why: "rooms" });
+          leave();
+          let room = new Room({ code: newCode(), cls: clean(m.cls) || "우리 반", bakes, onEmpty: removeRoom });
+          room.openedAt = Date.now();
+          rooms.set(room.code, room);
+          console.log(`방 ${room.code} 열림 (방 ${rooms.size}개)`);
+          me.room = room;
+          me.teacher = true;
+          room.attachTeacher(ws);
+        });
       }
       case "bench":
         if (!benchPass) return send({ t: "error", why: "nobench" });
@@ -263,6 +295,8 @@ const server = http.createServer((req, res) => {
     return res.end();
   }
   if (path === "/health") return res.end("ok");
+  // 캠프젤리 서버가 읽는 이 게임의 부하(명). 이름·방 번호는 없다. 여기서 젤리를 읽으면 서로 기다리게 되므로 읽지 않는다
+  if (path === "/status") return res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }).end(JSON.stringify({ ok: true, rooms: rooms.size, players: playing(), load: ownLoad() }));
   // 맨 앞 주소는 시작 메뉴(teacher.html). 예전 연구 화면은 /plaza.html
   let file = normalize(join(DIST, path === "/" ? "teacher.html" : path));
   let stat = file.startsWith(DIST + sep) && existsSync(file) ? statSync(file) : null;
@@ -310,7 +344,10 @@ setInterval(() => {
       console.error(`방 ${r.code} 틱 오류:`, e.message);
     }
 }, 50);
+let cpu0 = process.cpuUsage();
 setInterval(() => {
+  let cpu = process.cpuUsage(cpu0); // 지난 10초 동안 쓴 CPU(코어 하나 = 100%)
+  cpu0 = process.cpuUsage();
   if (!rooms.size) return;
   let mem = process.memoryUsage();
   for (let r of rooms.values()) {
@@ -318,7 +355,7 @@ setInterval(() => {
     console.log(`방 ${r.code}: 접속 ${r.online().length}, 받음 ${(s.in / 10240).toFixed(1)}KB/s, 보냄 ${(s.out / 10240).toFixed(1)}KB/s, 틱 평균 ${(s.tickMs / Math.max(1, s.n)).toFixed(2)}ms 최대 ${s.tickMax.toFixed(1)}ms`);
     Object.assign(s, { in: 0, out: 0, tickMs: 0, tickMax: 0, n: 0 });
   }
-  console.log(`메모리 ${(mem.rss / 1048576).toFixed(0)}MB (힙 ${(mem.heapUsed / 1048576).toFixed(0)}MB), 방 ${rooms.size}개`);
+  console.log(`메모리 ${(mem.rss / 1048576).toFixed(0)}MB (힙 ${(mem.heapUsed / 1048576).toFixed(0)}MB), 방 ${rooms.size}개, 접속 ${[...rooms.values()].reduce((n, r) => n + r.online().length, 0)}명, CPU ${((cpu.user + cpu.system) / 1e5).toFixed(0)}%`);
 }, 10000);
 
 server.listen(PORT, process.env.HOST || "0.0.0.0", () => console.log(`서버: http://localhost:${PORT}  (웹소켓 /ws)`));

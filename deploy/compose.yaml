@@ -7,7 +7,8 @@ services:
     restart: unless-stopped
     init: true
     volumes: [./private:/private:ro] # 선생님 비밀번호 해시(secret.json). 없으면 방을 만들 수 없다(혼자 놀기·성능 시험은 된다)
-    environment: [BENCH=0] # 30명 성능 시험(play.html?bench)은 끔. 다시 켜려면 BENCH=1, BENCH_LAP=150, mem_limit 400m(봇 프로세스 최대 약 140MB)
+    # PEER_STATUS_URL: 같은 망의 캠프젤리 서버. 세 게임의 접속자를 한 장부로 세어 시작 메뉴 「여유」와 방 만들기 허가에 쓴다(못 읽으면 이 게임 한도만)
+    environment: [BENCH=0, "PEER_STATUS_URL=http://camp-jelly-game-1:3000/healthz"] # 30명 성능 시험(play.html?bench)은 끔. 다시 켜려면 BENCH=1, BENCH_LAP=150, mem_limit 400m(봇 프로세스 최대 약 140MB)
     mem_limit: 220m # 힙 상한 128MB(방 6개 × 30명에서 살아 있는 힙 30~45MB). 서버 전체 메모리가 빠듯하다
     cpus: 0.6
     read_only: true

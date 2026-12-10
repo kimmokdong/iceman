@@ -33,6 +33,17 @@ const net = connect({
   },
   onState: (st) => ($("#netState").hidden = st === "open"),
   onMessage(m) {
+    if (m.t === "load") {
+      // 서버 여유(server/capacity.mjs): 같은 서버의 캠프젤리·캠프 페인트 접속자까지 합쳐 센다
+      const now = `이 게임 방 ${m.rooms}개, ${m.players}명 접속 중`;
+      for (const el of loads) {
+        el.dataset.state = m.state;
+        el.textContent =
+          m.state === "full" ? `가득 · 지금은 새 방을 열 수 없어요. 잠시 뒤에 다시 봐 주세요 (${now})` : `${m.state === "busy" ? "혼잡" : "여유"} · 지금 약 ${m.available}명 더 들어올 수 있어요 (${now})`;
+        el.hidden = false;
+      }
+      return;
+    }
     if (m.t === "room" || m.t === "error") make.disabled = false; // 답이 오면 다시 누를 수 있다
     if (m.t === "room") {
       localStorage.setItem(SAVED, JSON.stringify({ code: m.code, token: m.token }));
@@ -52,7 +63,7 @@ const net = connect({
     if (m.t === "error") {
       if (m.why === "nocode") localStorage.removeItem(SAVED), show(null);
       error.textContent =
-        { pass: "비밀번호가 맞지 않아요.", wait: `잠시 뒤에 다시 해 주세요 (${m.secs}초).`, rooms: "지금은 방을 더 열 수 없어요." }[m.why] ?? "";
+        { pass: "비밀번호가 맞지 않아요.", wait: `잠시 뒤에 다시 해 주세요 (${m.secs}초).`, rooms: "지금은 서버에 사람이 많아 새 방을 열 수 없어요. 잠시 뒤에 다시 만들어 주세요." }[m.why] ?? "";
       if (m.why === "pass" && m.secs) error.textContent += ` 잠시 뒤에 다시 해 주세요 (${m.secs}초).`;
     }
   },
@@ -74,9 +85,15 @@ make.addEventListener("click", () => {
   net.send({ t: "create", pass: create.querySelector("[name=pass]").value, cls: create.querySelector("[name=cls]").value });
 });
 
+// ── 서버 여유(시작 메뉴·방 만들기 화면에서만 10초마다 묻는다) ──
+const loads = document.querySelectorAll(".load");
+const askLoad = () => !state && net.open() && net.send({ t: "load" });
+setInterval(askLoad, 10000);
+
 // ── 방 화면 ──
 function show(m) {
   state = m;
+  askLoad();
   title.hidden = !!m;
   create.hidden = true;
   room.hidden = !m;

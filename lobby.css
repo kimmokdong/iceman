@@ -15,6 +15,10 @@ body.inRoom .backdrop::before { filter: brightness(.8) saturate(.9); }
 #title[hidden] { display: none; }
 #title .logo { margin: 0; font-size: clamp(40px, 7vw, 84px); color: #fff8ea; text-shadow: 0 4px 0 #6b4a7a, 0 10px 30px rgba(20, 10, 40, .6); letter-spacing: .02em; }
 #title .tagline { margin: 0 0 18px; font-size: 22px; color: #fff; text-shadow: 0 2px 8px rgba(20, 10, 40, .8); }
+.load { margin: 0; padding: 8px 16px; border-radius: 999px; background: rgba(255, 255, 255, .88); color: #3b3145; font-size: 16px; justify-self: center; }
+.load::before { content: "●"; margin-right: 8px; color: #3aa76d; }
+.load[data-state="busy"]::before { color: #e0a020; }
+.load[data-state="full"]::before { color: #d0453a; }
 #title .menu { display: grid; gap: 14px; width: min(360px, 86vw); }
 #title .menu .big { display: grid; place-items: center; text-decoration: none; box-shadow: 0 6px 20px rgba(20, 10, 40, .35); }
 #title .menu a.big { min-height: 64px; border-radius: 16px; background: var(--paper); color: var(--ink); font-size: 22px; font-weight: 700; }

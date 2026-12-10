@@ -61,7 +61,7 @@ function chapter(n) {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const open = () =>
   new Promise((ok, no) => {
-    let ws = new WebSocket(ADDR);
+    let ws = new WebSocket(ADDR, process.argv.includes("--insecure") ? { rejectUnauthorized: false } : undefined); // --insecure: 부하 측정용 임시 프록시(자체 서명 인증서)
     ws.binaryType = "arraybuffer";
     ws.once("open", () => ok(ws));
     ws.once("error", no);
@@ -96,6 +96,7 @@ async function runRoom(r) {
     boss = null,
     springs = [],
     rainAt = 0, lateWs, lateStarted = false, lateSnap,
+    lastP = 0,
     brush; // 서버가 알린 이번 장의 붓 범위(welcome·brush 메시지)
   const frozen = new Map(), lateHeard = [];
   out.chapters = [ch];
@@ -112,6 +113,7 @@ async function runRoom(r) {
     heard.length = 0;
     mobs.clear();
     Object.assign(flow, { finale: false, clear: 0, auto: false });
+    lastP = 0;
     began = Date.now();
   }
   async function joinLate() {
@@ -142,6 +144,10 @@ async function runRoom(r) {
         if (kind === P.PLAYERS) {
           let list = P.decodePlayers(d);
           if (i === 0) {
+            // 서버가 0.1초마다 보내는 위치 묶음이 얼마나 늦게 오는지(부하 측정): 도착 간격(ms)
+            let now = performance.now();
+            if (lastP) (ch.gaps ??= []).push(now - lastP);
+            lastP = now;
             players = list;
             if (end && phase === "ending") photo = list;
             if (fest) fest.emotesSeen += list.filter((p) => p.act >= 2 && p.act <= 5).length;
@@ -607,5 +613,14 @@ report.ok = report.rooms.every((o) => o.foreignIds === 0 && o.chapters.every((c)
       (!LATE || c.lateStage === 3 && c.lateSame)
     : TO === 1 || c.clearAt > 0),
 ) && o.maxPlayers <= PER + Number(LATE) + SPARE && o.joined === PER && o.chapters.length === Math.min(3, TO) && (JOIN || o.prologue?.ok === true) && (TO < 4 || o.ceremony.ok === true) && (TO < 5 || o.festival.ok === true) && (TO < 6 || o.ending.ok === true));
+// 위치 묶음 도착 간격: 정상은 100ms. 서버가 밀리면 p95·최대가 늘어난다
+for (const o of report.rooms)
+  for (const c of o.chapters) {
+    const g = (c.gaps ?? []).sort((a, b) => a - b);
+    delete c.gaps;
+    if (g.length) c.gap = { n: g.length, p50: Math.round(g[g.length >> 1]), p95: Math.round(g[Math.floor(g.length * 0.95)]), p99: Math.round(g[Math.floor(g.length * 0.99)]), max: Math.round(g.at(-1)) };
+  }
+report.botCpuSecs = +((process.cpuUsage().user + process.cpuUsage().system) / 1e6).toFixed(1); // 봇 프로세스가 쓴 CPU(서버와 같은 기계에서 잴 때 빼고 본다)
+report.botRssMB = Math.round(process.memoryUsage().rss / 1048576);
 console.log(JSON.stringify(report, null, 1));
 process.exit(0);
