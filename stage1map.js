@@ -1,15 +1,16 @@
 // 1장 지도의 모양(Three.js 없음): 서버와 브라우저가 같이 쓴다. 걸을 수 있는 곳, 출발점, 구역, 방울 자리(PRD 10장).
-// 지름 129m의 둥근 숲. 가운데 빈터와 안쪽 오솔길을 바깥 순환길이 둘러싼다.
+// 지름 107m의 둥근 숲. 가운데 빈터와 안쪽 오솔길을 바깥 순환길이 둘러싸고, 바깥 순환길 너머 나무 한 줄까지가 땅이다.
+// 연결길 넷이 빈터 → 안쪽 오솔길 → 바깥 순환길을 곧게 잇는다(초3이 길을 잃지 않게: 2026-12-11 수업 뒤 129m에서 줄였다).
 // 각도 a는 x = r·sin(a), z = r·cos(a). 남쪽(+z)이 출발 쪽이다.
 export const INNER_RADIUS = 33.5, // 원래 숲 배치에 쓰던 경계
-  RADIUS = 64.5, // 걸을 수 있는 둥근 땅(이 밖은 배경 숲)
+  RADIUS = 53.5, // 걸을 수 있는 둥근 땅: 바깥 순환길 바깥 가장자리(48.1) + 나무 한 줄. 이 밖은 배경 숲
   CLEARING = 10, // 가운데 빈터 반지름
   RING = 19, // 순환 오솔길 가운데 반지름
   RING_W = 4, // 오솔길 폭
   OUTER_RING = 46.5,
   OUTER_W = 3.2,
-  TRAIL_START = 34.5,
-  TRAIL_END = 61.5,
+  TRAIL_START = 20.7, // 연결길: 안쪽 오솔길 바깥 가장자리에서
+  TRAIL_END = 46.5, // 바깥 순환길 가운데까지
   TRAIL_W = 2.6,
   TRAIL_ANGLES = [0, Math.PI / 2, Math.PI, -Math.PI / 2],
   spawn = [0, 7], // 빈터 남쪽. 바깥 숲(남쪽)을 보고 선다: 큰 나무는 마지막에 다 같이 깨운다
@@ -23,6 +24,11 @@ export const ZONE_ANGLE = [-Math.PI / 4, (-3 * Math.PI) / 4, (3 * Math.PI) / 4, 
 
 export const inside = (x, z) => Math.hypot(x, z) < RADIUS;
 export const polar = (a, r) => [r * Math.sin(a), r * Math.cos(a)];
+// 미니맵에 그리는 길: 둥근 길 [반지름, 폭], 곧은 길 [[x0, z0], [x1, z1], 폭](빈터 → 안쪽 오솔길 → 바깥 순환길)
+export const ROADS = {
+  rings: [[RING, RING_W], [OUTER_RING, OUTER_W]],
+  lines: TRAIL_ANGLES.flatMap((a) => [[polar(a, CLEARING), polar(a, RING), 2.6], [polar(a, TRAIL_START), polar(a, TRAIL_END), TRAIL_W]]),
+};
 // 그 자리가 속한 구역(빈터 안은 4)
 export function zoneAt(x, z) {
   if (Math.hypot(x, z) < CLEARING + 1) return 4;

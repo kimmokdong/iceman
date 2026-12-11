@@ -711,10 +711,9 @@ export async function buildVillage(scene, night = false) {
   };
 
   // 집터(길가 10m, 길에서 뒤 담까지 18m). 앞뜰에 우체통과 장식, 뒤뜰에 소나무. k로 집집마다 조금씩 다르게.
-  const yardPines = (f, n, k, skip = false) => {
+  // 뒤뜰 소나무 한 줄. 뒷줄(담 앞)은 칠할 곳을 줄이려고 뺐다(2026-12-11, 371 → 약 300개).
+  const yardPines = (f, k, skip = false) => {
     if (!skip) for (let s of [-1, 1]) pine(...f(s * 2.5, -6.3), 6.2 + ((k * 7 + s) % 5) * 0.45);
-    // 뒷줄은 앞줄과 엇갈리게, 옆집 나무와 겹치지 않게 제 터 안에만 심는다
-    for (let j = 0; j < Math.min(n, 2); j++) pine(...f(j ? 1.4 : -3.6, -10.4), 6.6 + ((k * 3 + j) % 4) * 0.5);
   };
   let homeNo = 0;
   const houseLot = (x, z, a, k) => {
@@ -729,8 +728,8 @@ export async function buildVillage(scene, night = false) {
     if (k % 4 === 2) {
       woodpile(...f(2.7, -5.4), a + LIE);
       pine(...f(-2.5, -6.3), 6.8);
-      yardPines(f, 2, k, true);
-    } else yardPines(f, 2, k);
+      yardPines(f, k, true);
+    } else yardPines(f, k);
   };
   const shopLot = (x, z, a, k, wall, roof, kind) => {
     const f = frame(x, z, a);
@@ -739,7 +738,7 @@ export async function buildVillage(scene, night = false) {
     if (k % 2) giftPile(...f(3.5, 3.5));
     else bench(...f(3.4, 3.6), a + Math.PI);
     if (k % 2 === 0) lamp(...f(-5, 5.4));
-    yardPines(f, 2, k);
+    yardPines(f, k);
   };
   // 구역마다 길가 여덟 터(옆길 넷, 앞길 넷)와 모퉁이 하나. LOTS의 글자: h 집, s 가게, 그 밖은 큰 건물
   const WALLS = ["#f1d9b5", "#cfe0ef", "#e7d8bd", "#f3d6d0", "#dfe8cf"],
@@ -761,8 +760,6 @@ export async function buildVillage(scene, night = false) {
         else if (kind === "bellHall") bellHall(...f(0, -1.2), a);
         else barn(...f(0, -0.6), a);
         lamp(...f(-5, 5.4));
-        if (kind !== "bellHall") yardPines(f, 2, n, true);
-        else yardPines(f, 3, n, true);
       }
     });
     // 모퉁이 쉼터

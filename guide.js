@@ -23,6 +23,7 @@ export function guideFx({ scene, camera, hud, things, zones, finale }) {
     sayT = 0,
     pillarT = 0,
     pillars = [],
+    nudge = null, // 잠깐 가리킬 곳 {x, z, t}(3장 1단계 방패를 쏘면 봉인석 쪽)
     enabled = true;
   const arrow = document.createElement("div");
   arrow.className = "edgeArrow";
@@ -103,11 +104,16 @@ export function guideFx({ scene, camera, hud, things, zones, finale }) {
       if (s >= 95 && s < 100) buildPillars();
     },
     step: () => step,
+    // (x, z)를 secs초 동안 화살표로 가리킨다(80% 안내 전이라도)
+    nudge(x, z, secs) {
+      nudge = { x, y: 1.5, z, zone: -2, near: 8, t: secs };
+    },
     // me: 내 눈사람 자리(가리킬 곳에 다 왔으면 화살표를 숨긴다)
     update(dt, active, me) {
-      if (!enabled || step < 80 || step === 100) return void (arrow.hidden = true);
-      let g = target();
-      if (active && (sayT += dt) >= SAY_EVERY) (sayT = 0), speak(g);
+      if (nudge && (nudge.t -= dt) <= 0) nudge = null;
+      if (!enabled || (!nudge && (step < 80 || step === 100))) return void (arrow.hidden = true);
+      let g = nudge ?? target();
+      if (!nudge && active && (sayT += dt) >= SAY_EVERY) (sayT = 0), speak(g);
       // 화면 가장자리 화살표: 가리킬 곳이 화면 안이면 숨긴다
       if (!g || !active || (me && Math.hypot(me.x - g.x, me.z - g.z) < g.near)) arrow.hidden = true;
       else {

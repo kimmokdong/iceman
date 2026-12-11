@@ -78,7 +78,8 @@ export async function buildForest(scene) {
     things = [], // 진행에 들어가는 칠할 물체 [x, z, 반지름, 높이, 구역]
     backdrop = [[], [], []], // 30·60·90%에 물드는 가까운 배경 세 겹
     spirits = [],
-    taken = []; // 자리 잡은 것 [x, z, r]: 겹치지 않게
+    taken = [], // 자리 잡은 것 [x, z, r]: 겹치지 않게
+    trails = TRAIL_ANGLES.map((a) => [polar(a, TRAIL_START), polar(a, TRAIL_END)]); // 안쪽 오솔길과 바깥 순환길을 잇는 연결길(물체를 비워 둔다)
   // r: 칠하기 원기둥 반지름(진행 판정에 드는 표면), body: 부딪히는 반지름(나무 정령은 줄기만)
   const thing = (x, z, r, h, hard = true, body = r) => {
     things.push([x, z, r, h, zoneAt(x, z)]);
@@ -94,17 +95,20 @@ export async function buildForest(scene) {
       Math.abs(d - RING) > RING_W / 2 + r + 0.6 &&
       toSegment(x, z, CREEK) > 2.4 + r &&
       toSegment(x, z, LANE) > 1.9 + r &&
+      trails.every((t) => toSegment(x, z, t) > TRAIL_W / 2 + r + 0.2) &&
       taken.every(([tx, tz, tr]) => Math.hypot(x - tx, z - tz) > r + tr + gap)
     );
   };
   // 구역 i 안에서 빈자리를 찾는다(각도 ±40°, 빈터 밖)
-  const free = (i, r, inner = false) => {
+  // soft: 자리가 없으면 멈추지 않고 null(빠져도 되는 안쪽 소나무)
+  const free = (i, r, inner = false, soft = false) => {
     for (let k = 0; k < 400; k++) {
       let a = ZONE_ANGLE[i] + (random() - 0.5) * 1.5,
         d = inner ? 11 + random() * 5.5 : 22 + random() * 12,
         [x, z] = polar(a, d);
       if (room(x, z, r)) return [x, z];
     }
+    if (soft) return null;
     throw new Error(`1장 지도: 구역 ${ZONES[i]}에 빈자리가 없습니다(반지름 ${r})`);
   };
   const pyramid = new T.ConeGeometry(1, 1, 4);
@@ -113,6 +117,10 @@ export async function buildForest(scene) {
 
   // ── 칠할 소품 만들기 ──
   const pine = (x, z, h) => (paperPine(p, x, z, h, things.length), thing(x, z, Math.min(1.7, h * 0.25), h));
+  const innerPine = (i, h) => {
+    const at = free(i, 1.7, false, true);
+    if (at) pine(...at, h);
+  };
   const birch = (x, z, h = 6.5) => {
     p(g.pole, "#eeeae2", x, h / 2 - 0.5, z, 0.18, h - 1, 0.18);
     for (let k = 0; k < 6; k++) p(g.box, "#3b3434", x, 0.6 + k * (h / 7.5), z, 0.37, 0.07, 0.12, 0, k * 1.3);
@@ -265,7 +273,7 @@ export async function buildForest(scene) {
     thing(sx, sz, 1, 0.8);
     for (let i = 0; i < 3; i++) birch(...free(0, 1.2));
     for (let i = 0; i < 2; i++) rock(...free(0, 0.9));
-    for (let i = 0; i < 6; i++) pine(...free(0, 1.7), 6 + random() * 2);
+    for (let i = 0; i < 6; i++) innerPine(0, 6 + random() * 2);
     rock(...free(0, 0.9, true));
     sign(...free(0, 0.7, true), 0.4, "#e8b84a");
     bench(...free(0, 0.9, true), 0.3);
@@ -297,7 +305,7 @@ export async function buildForest(scene) {
       fence(...p0, ...p1);
     }
     ["#4f8fc9", "#9fd0ea", "#e8b84a"].forEach((c) => birdhouse(...free(1, 0.6), c));
-    for (let i = 0; i < 6; i++) pine(...free(1, 1.7), 6.5 + random() * 2.5);
+    for (let i = 0; i < 6; i++) innerPine(1, 6.5 + random() * 2.5);
     for (let i = 0; i < 2; i++) rock(...free(1, 0.9, i === 0));
     for (let i = 0; i < 2; i++) birch(...free(1, 1.2));
     // 솔방울 정령 넷: 나무 밑동 둘레
@@ -321,7 +329,7 @@ export async function buildForest(scene) {
     for (let i = 0; i < 5; i++) mushroom(...free(2, 0.7, i < 2));
     for (let i = 0; i < 5; i++) berry(...free(2, 1.1));
     for (let i = 0; i < 4; i++) rowan(...free(2, 1.3));
-    for (let i = 0; i < 2; i++) pine(...free(2, 1.7), 6 + random() * 2);
+    for (let i = 0; i < 2; i++) innerPine(2, 6 + random() * 2);
     bench(...free(2, 0.9, true), 1.1);
   }
 
@@ -345,23 +353,22 @@ export async function buildForest(scene) {
     // 숲 끝 언덕: 낮은 눈 둔덕과 의자(마을 쪽을 내려다본다)
     p(g.low, "#f1f3f9", bx + 3, 0, bz + 3, 5, 1.2, 4);
     bench(bx + 0.8, bz + 0.8, ry + Math.PI / 2);
-    for (let i = 0; i < 6; i++) pine(...free(3, 1.7), 6 + random() * 2.5);
+    for (let i = 0; i < 6; i++) innerPine(3, 6 + random() * 2.5);
     for (let i = 0; i < 3; i++) birch(...free(3, 1.2));
     rock(...free(3, 0.9));
     lamp(...free(3, 0.5, true));
   }
 
-  // ── 바깥 순환길과 샛길 ──
+  // ── 바깥 순환길과 연결길 ──
   for (let k = 0; k < 112; k++) {
     const a = (k / 112) * Math.PI * 2;
     const [x, z] = polar(a, OUTER_RING);
     p(g.box, "#cdb79c", x, 0.014, z, OUTER_W, 0.02, ((Math.PI * 2 * OUTER_RING) / 112) * 1.12, 0, a + Math.PI / 2);
   }
-  const trails = TRAIL_ANGLES.map((a) => {
+  for (let a of TRAIL_ANGLES) {
     const [x, z] = polar(a, (TRAIL_START + TRAIL_END) / 2);
     p(g.box, "#d6c3a8", x, 0.012, z, TRAIL_W, 0.02, TRAIL_END - TRAIL_START, 0, a);
-    return [polar(a, TRAIL_START), polar(a, TRAIL_END)];
-  });
+  }
 
   // 안쪽 소나무는 충돌 범위보다 가지가 넓다.
   const artBounds = things.filter(([, , r, h]) => r === 1.7 && h >= 6).map(([x, z, , h]) => [x, z, h * 0.46]);
@@ -725,8 +732,8 @@ export async function buildForest(scene) {
     stump(...y.at(1.7, -2.5), y.a);
     stump(...y.at(3.9, -1.3), y.a + 1.2);
     sled(...y.at(-4.1, -2.7), y.a - 0.6);
-    // A 사슴 먹이터와 망루(숲 끝)
-    y = yard(0, 0.05, 55, 6.4);
+    // A 사슴 먹이터와 망루(나무꾼 마당 옆)
+    y = yard(0, -0.46, 40, 6.4);
     lookout(...y.at(0, 2.2), y.a + Math.PI);
     hayrack(...y.at(-4, -1.6), y.a + 0.2);
     hayrack(...y.at(4.1, -1.2), y.a - 0.3);
@@ -754,8 +761,8 @@ export async function buildForest(scene) {
     keep.push([-12.2, -39, 3.2]);
     snowman(-3.9, -36.4, 2.6);
     sled(-12.6, -34.6, 0.8);
-    // B 낚시꾼 오두막(숲 끝)
-    let y = yard(1, 0, 55, 6.6);
+    // B 낚시꾼 오두막(얼음 못 옆)
+    let y = yard(1, 0.42, 40, 6.6);
     hut(...y.at(0, 2), y.a + Math.PI, 0.6);
     fishrack(...y.at(-4.6, -1), y.a + 0.3);
     barrel(...y.at(3.4, -1.6));
@@ -774,8 +781,8 @@ export async function buildForest(scene) {
     flowers(...y.at(-2.6, -2.6));
     flowers(...y.at(2.7, -2.5));
     bench(...y.at(0, -3.3), y.a);
-    // C 정원사 오두막(숲 끝)
-    y = yard(2, -0.04, 55, 6.6);
+    // C 정원사 오두막(온실 옆)
+    y = yard(2, -0.46, 40, 6.6);
     hut(...y.at(0, 2), y.a + Math.PI, 0.6);
     well(...y.at(-4.4, -1.2), y.a);
     beehive(...y.at(4, 0.4), y.a + Math.PI, "#9fd0ea");
@@ -793,8 +800,8 @@ export async function buildForest(scene) {
     lamp(...y.at(-2.4, 3.4));
     lamp(...y.at(2.4, 3.4));
     cairn(...y.at(0, 3.6));
-    // D 별빛 전망대(숲 끝)
-    y = yard(3, -0.05, 55, 6.4);
+    // D 별빛 전망대(야영지 맞은편)
+    y = yard(3, -0.38, 39.5, 6.4);
     lookout(...y.at(0, 2.2), y.a + Math.PI);
     bench(...y.at(-3.4, -2.6), y.a + 0.4);
     bench(...y.at(3.4, -2.6), y.a - 0.4);
@@ -819,14 +826,6 @@ export async function buildForest(scene) {
     scatter(zone, FOREST.birches, 1.2, (x, z) => birch(x, z, 5.8 + spread() * 1.6), { tall: true });
     scatter(zone, FOREST.rowans + (zone === 2 ? 4 : 0), 1.3, rowan, { tall: true });
   }
-  // 바깥 숲 소나무: 줄기 둘레만 부딪히고(1m), 칠하는 범위는 안쪽 소나무와 같다(1.7m). 가지 너비만큼 서로 띄운다.
-  for (let zone = 0; zone < 4; zone++)
-    scatter(zone, FOREST.pines, 1, (x, z) => {
-      const h = 6.9 + spread() * 2.4;
-      paperPine(p, x, z, h, things.length);
-      thing(x, z, 1.7, h, true, 1);
-      artBounds.push([x, z, h * 0.4]);
-    }, { tall: true, fill: true });
   for (let zone = 0; zone < 4; zone++) {
     const [stumps, piles, men, hives, cairns, lamps, houses, beds] = FOREST.themed[zone];
     scatter(zone, piles, 1, (x, z) => logpile(x, z, turn()));
@@ -843,6 +842,15 @@ export async function buildForest(scene) {
     scatter(zone, houses, 0.6, (x, z) => (spread() < 0.5 ? birdhouse(x, z, ["#4f8fc9", "#c8463d", "#e8b84a", "#9b7fc4"][Math.floor(spread() * 4)]) : feeder(x, z, turn())));
     scatter(zone, lamps, 0.5, lamp);
   }
+  // 바깥 숲 소나무: 줄기 둘레만 부딪히고(1m), 칠하는 범위는 안쪽 소나무와 같다(1.7m). 가지 너비만큼 서로 띄운다.
+  // 소품을 먼저 놓고 남은 자리를 소나무로 채운다(땅을 줄여 자리가 빠듯하다).
+  for (let zone = 0; zone < 4; zone++)
+    scatter(zone, FOREST.pines, 1, (x, z) => {
+      const h = 6.9 + spread() * 2.4;
+      paperPine(p, x, z, h, things.length);
+      thing(x, z, 1.7, h, true, 1);
+      artBounds.push([x, z, h * 0.4]);
+    }, { tall: true, fill: true });
   scene.add(new T.Mesh(merge(lodgeGlow), material({ LIGHT: 1 })));
   prism.dispose();
   band.dispose();
@@ -850,7 +858,7 @@ export async function buildForest(scene) {
 
   // ── 가까운 배경 세 겹: 지도 둘레 너머 숲(30·60·90%) ──
   let n = 0;
-  for (let [layer, r0, r1, step] of [[0, 68, 69, 6.8], [1, 73, 74.5, 6.4], [2, 77.5, 79, 6]])
+  for (let [layer, r0, r1, step] of [[0, RADIUS + 3.5, RADIUS + 4.5, 6.8], [1, RADIUS + 8.5, RADIUS + 10, 6.4], [2, RADIUS + 13, RADIUS + 14.5, 6]])
     for (let k = 0, count = Math.round((Math.PI * 2 * r0) / step); k < count; k++) {
       let a = ((k + random() * 0.6) / count) * Math.PI * 2,
         [x, z] = polar(a, r0 + random() * (r1 - r0)),

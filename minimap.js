@@ -42,6 +42,11 @@ export function minimap({ id, world, game, room, camera, player }) {
   g.putImageData(gi, 0, 0);
   r.putImageData(ri, 0, 0);
   g.globalCompositeOperation = "source-atop"; // 땅 위에만
+  if (map.ROADS) { // 길(1장): 어디로 이어지는지 보이게 흙색으로
+    g.strokeStyle = "#bfa27c";
+    for (const [rad, w] of map.ROADS.rings) g.lineWidth = Math.max(2, w * k), g.beginPath(), g.arc(sx(0), sz(0), rad * k, 0, 7), g.stroke();
+    for (const [[x0, z0], [x1, z1], w] of map.ROADS.lines) g.lineWidth = Math.max(2, w * k), g.beginPath(), g.moveTo(sx(x0), sz(z0)), g.lineTo(sx(x1), sz(z1)), g.stroke();
+  }
   g.fillStyle = "rgba(120, 128, 150, .4)";
   for (const [x, z, rad] of world.obstacles ?? []) {
     g.beginPath();

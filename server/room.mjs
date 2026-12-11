@@ -11,7 +11,7 @@ import { chapterFlow } from "../flow.js";
 import { CUTS } from "../cutscenes.js";
 import { COUNT_MS, photoSeat, plazaSeat } from "../ceremony.js";
 import { mobSim, MOB } from "../mobsim.js";
-import { advanceBoss, beginBoss, BOSS_RULE, freezeInRain, friendDistance, ORB, orbDistance, orbCombo, purifyHit, rainEvent, sealHelp, thaw } from "../bossfight.js";
+import { advanceBoss, beginBoss, BOSS_RULE, freezeInZone, friendDistance, ORB, orbDistance, purifyHit, rainEvent, sealHelp, thaw } from "../bossfight.js";
 
 const MAPS = { 1: map1, 2: map2, 3: map3 }; // 장 번호 → 지도 모양(걸을 곳, 출발점, 방울 자리, 웅덩이·맨홀)
 const PALACE_WAVE_MS = CUTS.ch3end.events.find((e) => e.name === "bloomWave").at * 1000;
@@ -129,11 +129,15 @@ export class Room {
       this.sendTeacher(true);
       return;
     }
+    if (this.cut.id === "ch3intro") { // 3장 시작 안내가 끝났다: 1단계 플레이
+      this.cut = null;
+      this.setPhase("play");
+      this.sendTeacher(true);
+      return;
+    }
     if (this.cut.id === "bossIntro") {
       this.cut = null;
       this.boss = beginBoss(this.online().length);
-      this.orbHits = new Map();
-      this.orbComboAt = -Infinity;
       this.setPhase("boss");
       this.sendBoss();
       return;
@@ -142,8 +146,9 @@ export class Room {
     if (!this.bakes[n] || !MAPS[n]) return this.setPhase("next");
     this.setChapter(n);
     this.setBrush();
-    this.cut = null;
-    this.phase = "play";
+    // 3장은 할 일(봉인석 → 방패)을 먼저 보여 준다. 학생 화면이 새 장을 짓고 책장 속으로 들어갈 동안 5초 기다렸다 튼다.
+    this.cut = n === 3 ? { id: "ch3intro", at: Date.now() + 5000 } : null;
+    this.phase = this.cut ? "cut" : "play";
     for (let s of this.seats) if (s.token) this.spawnAt(s), (s.ammo = Math.max(L.start, s.ammo)), (s.starve = 0);
     for (let s of this.online()) this.send(s.ws, this.welcome(s)), this.sendSnapshot(s);
     this.welcomeWatcher();
@@ -432,9 +437,9 @@ export class Room {
     else if (seat.frozenUntil) why = "frozen";
     else if (!Number.isInteger(no) || no <= seat.lastNo) why = "order";
     else if (credit(seat, now) < 1) why = "fast"; // 평균 초당 5발
-    else if (seat.ammo <= 0 && !(this.phase === "boss" && this.boss.stage === 3)) why = "ammo";
+    else if (seat.ammo <= 0) why = "ammo";
     else if (rescue !== undefined) {
-      if (this.phase === "boss" && this.boss.stage === 3) friend = this.rescueTarget(seat, rescue);
+      if (this.phase === "boss") friend = this.rescueTarget(seat, rescue);
       if (!friend) why = "rescue";
     } else if (orb !== undefined) {
       if (this.phase !== "boss" || !this.orbInSight(seat, orb)) why = "orb";
@@ -451,10 +456,8 @@ export class Room {
     if (why) return this.send(seat.ws, { t: "reject", no, why, ammo: seat.ammo, lastNo: seat.lastNo });
     seat.lastNo = no;
     seat.credit--;
-    if (!(this.phase === "boss" && this.boss.stage === 3)) seat.ammo--;
+    seat.ammo--;
     if (friend) return this.releaseIce(friend, now, "rescue");
-    if (orb !== undefined && this.boss.action === "cover")
-      return this.send(seat.ws, { t: "reject", no, why: "cover", ammo: seat.ammo, lastNo: seat.lastNo });
     if (orb !== undefined) return this.hitOrb(seat, now);
     if (mob !== undefined) return this.mobs ? this.hitMob(mob, seat) : this.poke(mob, seat);
     let seed = P.shotSeed(this.seed, seat.id, no),
@@ -528,18 +531,19 @@ export class Room {
     const active = this.map.sealActive(this.core.things), stage = this.boss.stage;
     if (sealHelp(this.boss, dt * 1000, active)) this.pointsChanged(stage);
     if (this.boss.points >= this.boss.goal) return;
-    const event = advanceBoss(this.boss, dt * 1000, this.seed, people, active);
+    const event = advanceBoss(this.boss, dt * 1000, this.seed, people, this.mobs.guards());
     if (!event) return;
-    if (event.action === "mobs") {
-      const raid = this.boss.raid;
-      this.mobs.spit(people.length, BOSS_RULE.spitCount, raid === null ? null : this.map.SEALS[raid]);
+    if (event.guards) {
+      this.mobs.guard(event.guards, BOSS_RULE.guardRing, BOSS_RULE.guardHp);
       this.broadcast({ t: "mobs", l: this.mobList() });
     }
-    if (event.rain) {
-      const { cell, seed } = rainEvent(event.rain);
-      this.recordDrain({ cell, seed, ...this.core.drainRain(event.rain, BOSS_RULE.rainRadius) }, now);
-      this.flush();
-      for (const s of people) if (freezeInRain(s, event.rain, now)) {
+    if (event.zone) {
+      if (event.zone.kind === "drop") { // 잉크 낙하는 떨어진 자리 색도 빼앗는다
+        const spots = event.zone.spots.map(([x, z]) => [x, z]), { cell, seed } = rainEvent(spots);
+        this.recordDrain({ cell, seed, ...this.core.drainRain(spots, BOSS_RULE.rainRadius) }, now);
+        this.flush();
+      }
+      for (const s of people) if (freezeInZone(s, event.zone, now)) {
         s.act = 0;
         this.broadcast(this.freezeState(s));
       }
@@ -551,24 +555,19 @@ export class Room {
     this.bossDirty = false;
     this.teacherDirty = true;
   }
+  // 보스 몸을 맞혔다. 방패병이 남아 있으면 막혀서 정화되지 않는다(화면은 「방패병을 먼저」를 띄운다).
   hitOrb(seat, now) {
+    if (this.mobs?.guards()) return; // 물감은 썼다(학생 화면도 방패병 목록을 보고 같은 판단을 한다)
     const stage = this.boss.stage;
     purifyHit(this.boss);
-    if (orbCombo(this.orbHits, seat.id, now) && now >= this.orbComboAt + P.COMBO.rest * 1000 && this.boss.points < this.boss.goal) {
-      purifyHit(this.boss, true);
-      this.broadcast({ t: "combo", orb: true, ids: [...this.orbHits.keys()] });
-      this.orbHits.clear();
-      this.orbComboAt = now;
-    }
     this.pointsChanged(stage);
   }
-  // 정화량이 바뀐 뒤: 단계가 바뀌면 바로 알리고(무지개 물감), 다 찼으면 3장 끝 컷신
+  // 정화량이 바뀐 뒤: 2페이즈가 되면 바로 알리고, 다 찼으면 3장 끝 컷신
   pointsChanged(stage) {
     this.bossDirty = true;
     if (this.boss.stage !== stage) {
       this.flush();
       this.sendBoss();
-      for (const s of this.online()) this.send(s.ws, { t: "ammo", n: s.ammo, lastNo: s.lastNo });
     } else if (this.boss.points === this.boss.goal) this.sendBoss();
     if (this.boss.points === this.boss.goal) this.startCut("ch3end");
   }
@@ -698,8 +697,7 @@ export class Room {
         }
       }
       // 교착 방지: 3 아래로 10초 넘으면 요정이 6을 나눠 준다
-      const magic = this.phase === "boss" && this.boss.stage === 3;
-      s.starve = s.ammo < 3 && !this.paused && !magic ? s.starve + dt : 0;
+      s.starve = s.ammo < 3 && !this.paused ? s.starve + dt : 0;
       if (s.starve > STARVE) {
         s.starve = 0;
         s.ammo += 6;
@@ -722,7 +720,7 @@ export class Room {
       for (const s of this.seats) if (s.frozenUntil && now >= s.frozenUntil) this.releaseIce(s, now, "timeout");
       if (!this.paused && people.length) this.updateBoss(dt, people, now);
     }
-    if (this.mobs && (this.phase === "play" || this.boss?.stage === 3 && this.phase === "boss") &&
+    if (this.mobs && (this.phase === "play" || this.phase === "boss") &&
         !this.paused && people.length) this.updateMobs(dt);
     this.updateDrops(dt);
     this.updatePuddles(dt);

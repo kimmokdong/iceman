@@ -6,6 +6,7 @@ const entries = [
   { id: "prologue", title: "프롤로그 · 동화책 속으로", query: "" },
   { id: "ch1end", title: "1장 끝 · 숲이 깨어나요", query: "prologue=0", setup: "complete", nextChapter: 2 },
   { id: "ch2end", title: "2장 끝 · 마을의 시간이 흘러요", query: "ch=2", setup: "complete", nextChapter: 3 },
+  { id: "ch3intro", title: "3장 시작 · 봉인석 안내", query: "ch=3" },
   { id: "bossIntro", title: "보스 등장 · 잉크 정령", query: "ch=3", setup: "wakeSealsForLab" },
   { id: "ch3end", title: "3장 끝 · 별을 되찾았어요", query: "ch=3", setup: "wakeSealsForLab" },
   { id: "return", title: "마을 귀환", query: "scene=return" },

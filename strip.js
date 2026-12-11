@@ -79,7 +79,24 @@ export function progressStrip({ things, zones, label, art }) {
       color = new Image();
     pencil.src = `/assets/ui/strip-${art}-pencil.png`;
     color.src = `/assets/ui/strip-${art}-color.png`;
-    Promise.all([pencil.decode(), color.decode()]).then(() => ((pics = { pencil, color }), (dirty = true)), () => {});
+    Promise.all([pencil.decode(), color.decode()]).then(() => ((pics = { pencil: tone(pencil, 0, 1.04), color: tone(color, 1.9, 0.9) }), (dirty = true)), () => {});
+  }
+  // 원화가 둘 다 옅어 칠한 곳이 잘 안 보였다(2026-12-11 수업): 연필 그림은 무채색으로, 색 그림은 채도를 올리고 조금 어둡게 미리 구워 둔다.
+  // sat 0 = 회색, 1 = 그대로. light = 밝기 배율
+  function tone(img, sat, light) {
+    const c = document.createElement("canvas");
+    c.width = img.naturalWidth;
+    c.height = img.naturalHeight;
+    const g = c.getContext("2d");
+    g.drawImage(img, 0, 0);
+    const d = g.getImageData(0, 0, c.width, c.height),
+      px = d.data;
+    for (let i = 0; i < px.length; i += 4) {
+      const l = 0.3 * px[i] + 0.59 * px[i + 1] + 0.11 * px[i + 2];
+      for (let k = 0; k < 3; k++) px[i + k] = (l + (px[i + k] - l) * sat) * light;
+    }
+    g.putImageData(d, 0, 0);
+    return c;
   }
   function drawArt() {
     ctx.setTransform(R, 0, 0, R, 0, 0);
@@ -91,9 +108,8 @@ export function progressStrip({ things, zones, label, art }) {
       if (p.c <= 0) continue;
       ctx.save();
       ctx.beginPath();
-      ctx.rect(p.l, 0, p.r - p.l, H);
+      ctx.rect(p.l, 0, (p.r - p.l) * Math.min(1, p.c), H); // 되찾은 비율만큼 왼쪽부터 또렷하게 채운다(막대처럼 얼마나 했는지 보인다)
       ctx.clip();
-      ctx.globalAlpha = Math.min(1, p.c * p.c); // 반쯤 되찾은 구역은 옅게, 다 되찾으면 또렷하게
       ctx.drawImage(pics.color, 0, 3, span, 54);
       ctx.restore();
     }

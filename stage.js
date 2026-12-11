@@ -205,7 +205,8 @@ export async function start({ online = null, watch = false } = {}) {
       serverNow = () => online.net.serverNow(),
       soloNow = () => performance.now(),
       bossCamera = new T.Vector3(),
-      intro = (def) => def === CUTS.bossIntro;
+      intro = (def) => def === CUTS.bossIntro,
+      opening3 = (def) => def === CUTS.ch3intro; // 3장 시작 안내(봉인석 → 방패)
     const ceremony = night && villageCeremony(scene, game.hud, preview || endTest),
       now = room ? serverNow : soloNow;
     let nightState, bossShown = false, theEnd = null, festSince = 0, endButton = null, coverCamera, nightLook;
@@ -313,12 +314,17 @@ export async function start({ online = null, watch = false } = {}) {
       ...tr.handlers,
       begin(def) {
         input?.cancel();
-        if (intro(def)) game.aim(false);
+        if (intro(def) || opening3(def)) game.aim(false);
         tr.handlers.begin();
         if (intro(def)) bossCamera.copy(camera.position);
-        else world.palace.descend(5);
+        else if (!opening3(def)) world.palace.descend(5);
+      },
+      // 시범: 봉인석을 잠깐 켜서(하나 또는 all 넷) 빛줄기와 방패가 벗겨지는 모습을 보이고, 끝나면 되돌린다(건너뛰면 켜지 않는다)
+      sealDemo(e, since) {
+        for (const i of e.all ? [0, 1, 2, 3] : [1]) world.palace.seal(i, e.on && since < 2, true);
       },
       frame(def, t) {
+        if (opening3(def)) return;
         if (!intro(def)) return world.palace.purify(t);
         world.palace.descend(t);
         uni.farFill.value = T.MathUtils.smoothstep(t, .5, 4.8);
@@ -329,6 +335,11 @@ export async function start({ online = null, watch = false } = {}) {
         tr.handlers.snapPage(e, since);
       },
       end(def) {
+        if (opening3(def)) {
+          if (!watch) controls.update();
+          if (!room) game.block(false), game.hud.state("play");
+          return;
+        }
         if (!intro(def)) {
           world.palace.purify(def.dur);
           return tr.handlers.end();
@@ -422,6 +433,7 @@ export async function start({ online = null, watch = false } = {}) {
       }
       if (w.cut) room.onCut({ t: "cutscene", ...w.cut });
     } else if (world.palace) {
+      if (!watch && !preview) cut.play("ch3intro", soloNow() + 1800, soloNow); // 책장 속으로 들어가는 1.6초 뒤
       game.onBossReady(() => cut.play("bossIntro", soloNow() + 500, soloNow));
       game.onPurified(() => cut.play("ch3end", soloNow() + 500, soloNow));
     }
