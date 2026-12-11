@@ -20,7 +20,7 @@ const LEVEL_EMPTY = 117,
 const SAVED = "iceman.settings",
   RANK = { tutorial: 0, goal: 1, guide: 1, ammo: 2, hint: 2, praise: 3 },
   GAP = { ammo: 15, guide: 20, praise: 10 },
-  BOSS_GOALS = { rain: L("H-22", "잉크 비를 피해요!"), mobs: L("H-23", "몬스터를 정화해요!"), cover: L("H-24", "팔을 내리면 다시 쏴요!") };
+  BOSS_GOALS = { drop: L("H-22", "발밑 원에서 피해요!"), wave: L("H-23", "고리가 퍼져요! 물러나요!"), safe: L("H-24", "빛나는 원으로 뛰어요!"), guarded: L("H-43", "방패병을 먼저 쏴요!") };
 export function createHud({ title, goal, max = 30, defaults = {}, onSettings, onSettingsOpen, onContinue, watch = false }) {
   const root = document.createElement("div");
   root.id = "hud";
@@ -47,8 +47,8 @@ export function createHud({ title, goal, max = 30, defaults = {}, onSettings, on
   document.body.append(root);
   const boss = document.createElement("div");
   boss.className = "bossDisplay";
-  boss.innerHTML = '<span class="bossPortrait" aria-hidden="true"><i class="cloud"></i><i class="crown"></i><i class="eyes"></i><i class="orb"></i><i class="arm"></i><i class="milestone">★</i></span>' +
-    '<div class="bossMeter"><b>' + Lh("H-25", "색 구슬을 맞혀요!") + '</b><span class="bossGauge" aria-hidden="true"></span></div>';
+  boss.innerHTML = '<span class="bossPortrait" aria-hidden="true"><i class="cloud"></i><i class="crown"></i><i class="eyes"></i><i class="milestone">★</i></span>' +
+    '<div class="bossMeter"><b>' + Lh("H-25", "정령의 몸에 물감을 쏴요!") + '</b><span class="bossGauge" aria-hidden="true"></span></div>';
   root.querySelector(".progressSlot").append(boss);
   const ice = document.createElement("div");
   ice.className = "iceStatus";
@@ -133,13 +133,9 @@ export function createHud({ title, goal, max = 30, defaults = {}, onSettings, on
     boss(state, combo = false) {
       const fill = state.points / state.goal;
       boss.style.setProperty("--spread", `${Math.pow(fill, .72) * 62}px`);
-      boss.classList.toggle("rainbow", state.stage === 3);
-      magic = state.stage === 3 && state.points < state.goal;
-      bottle.classList.toggle("rainbow", magic);
-      count.textContent = magic ? "무지개" : ammo;
+      boss.classList.toggle("rainbow", state.stage === 3); // 2페이즈: 절반 별이 빛난다
       boss.classList.toggle("help", state.help);
-      boss.classList.toggle("covered", state.action === "cover");
-      const goal = boss.querySelector("b"), text = BOSS_GOALS[state.action] ?? L("H-25", "색 구슬을 맞혀요!");
+      const goal = boss.querySelector("b"), text = BOSS_GOALS[state.action] ?? (state.guarded ? BOSS_GOALS.guarded : L("H-25", "정령의 몸에 물감을 쏴요!"));
       if (goal.textContent !== text) goal.textContent = text;
       if (combo) pulse(boss, "splash");
     },

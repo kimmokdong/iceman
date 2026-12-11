@@ -92,6 +92,16 @@ export function mobSim({ core, holes, inside, obstacles = [], settleOnClose = fa
         slots[slots.indexOf(null)] = { x, z, hp: MOB.hp, origin: [x, z], target: null, goal: null, wait: MOB.every, stuck: 0, mark: [x, z] };
       }
     },
+    // 보스전 잉크 방패병: 보스(광장 가운데) 둘레 ring m에 고르게 세운다. 색을 빼앗지 않고 천천히 돌며 지킨다(bossfight.js)
+    guard(count, ring, hp = MOB.hp) {
+      for (let i = 0; i < count; i++) {
+        const free = slots.indexOf(null);
+        if (free < 0) return;
+        const a = (i / count) * Math.PI * 2;
+        slots[free] = { guard: true, a, ring, x: Math.sin(a) * ring, z: Math.cos(a) * ring, hp };
+      }
+    },
+    guards: () => slots.filter((m) => m?.guard).length,
     // 사건을 돌려준다: drains [{cell, seed, near}](이미 core에 적용함, near: 끝 상태로 마친 번짐 범위), holes(맨홀이 닫혔으면 true)
     update(dt, people, gatesOpen = true) {
       const out = { drains: [], holes: false },
@@ -124,6 +134,11 @@ export function mobSim({ core, holes, inside, obstacles = [], settleOnClose = fa
       }
       for (let m of slots) {
         if (!m) continue;
+        if (m.guard) { // 방패병: 보스 둘레를 천천히 돈다(초당 약 0.15바퀴의 1/3)
+          m.a += dt * 0.3;
+          (m.x = Math.sin(m.a) * m.ring), (m.z = Math.cos(m.a) * m.ring);
+          continue;
+        }
         m.skip = Math.max(0, (m.skip ?? 0) - dt); // 걸렸다 풀린 뒤 잠깐은 노리지 않고 돈다
         if ((m.target === null || !things[m.target].done) && !m.skip) (m.target = pick(m)), (m.wait = MOB.every);
         let gx, gz, reach;

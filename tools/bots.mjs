@@ -21,7 +21,7 @@ import * as map2 from "../stage2map.js";
 import * as map3 from "../stage3map.js";
 import * as P from "../protocol.js";
 import { MOB, mobCap } from "../mobsim.js";
-import { BOSS_RULE, inRain, ORB, rainSpots } from "../bossfight.js";
+import { BOSS_RULE, inZone, ORB, rainSpots } from "../bossfight.js";
 import { COUNT_MS, PHOTO, photoSeat, RING_RADIUS } from "../ceremony.js";
 import { CUTS } from "../cutscenes.js";
 
@@ -255,13 +255,15 @@ async function runRoom(r) {
         ch.bossSecs = +(ch.purifyAt - ch.bossAt).toFixed(1);
         if (teacher && TO < 4) json(teacher, { t: "skip" });
       } else if (i === 0 && m.t === "boss") {
-        if (m.action === "rain" && boss?.actionNo !== m.actionNo) {
+        if (m.action && boss?.actionNo !== m.actionNo) {
+          ch.patterns = ch.patterns ?? {};
+          ch.patterns[m.action] = (ch.patterns[m.action] ?? 0) + 1;
           rainAt = Date.now();
           for (const b of bots) b.rainDelay = HUMAN && Math.random() < .3 ? 2800 : 0;
         }
         boss = m;
         if (m.stage === 3) ch.stage3At ??= +((Date.now() - began) / 1000).toFixed(1);
-        Object.assign(ch, { orbHits: m.hits, orbCombos: m.combos, points: m.points, goal: m.goal, helped: m.help });
+        Object.assign(ch, { orbHits: m.hits, points: m.points, goal: m.goal, helped: m.help });
       }
       else if (i === 0 && m.t === "phase") {
         phase = m.phase;
@@ -321,8 +323,9 @@ async function runRoom(r) {
     }
     for (let b of bots) {
       if (frozen.has(b.id)) continue;
-      const orb = phase === "boss" && boss?.action !== "cover" && b.id % 4 !== 3,
-        magic = phase === "boss" && boss?.stage === 3;
+      // 보스전: 방패병이 있으면 방패병부터(아래 몬스터 쏘기), 없으면 정령 몸
+      const orb = phase === "boss" && !mobs.size && b.id % 4 !== 3,
+        fight = phase === "boss";
       // 마무리: 큰 나무가 깨어날 때까지 모두 큰 나무로 모인다
       if (flow.finale && TREE >= 0 && !done.has(TREE) && mine.includes(things[TREE])) b.target = things[TREE];
       if (!orb && (!b.target || done.has(b.target.index) || (b.target.index === TREE && !flow.finale))) {
@@ -340,12 +343,14 @@ async function runRoom(r) {
         } else b.target = pick();
       }
       let goal;
-      if (!magic && b.ammo <= 0) {
+      if (b.ammo <= 0) {
         let ready = map.SPRINGS?.filter((_, i) => springs[i] <= Date.now()) ?? [],
           near = [...b.drops.filter(Boolean), ...ready].sort((p, q) => Math.hypot(p[0] - b.x, p[1] - b.z) - Math.hypot(q[0] - b.x, q[1] - b.z))[0];
         goal = near ?? [b.x, b.z];
       } else if (orb) {
-        goal = [((b.id % 9) - 4) * 1.25, magic ? 4.5 + (b.id % 5) * .85 : 8.5 + (b.id % 5) * 1.2];
+        goal = [((b.id % 9) - 4) * 1.25, 6 + (b.id % 5) * 1.1];
+      } else if (fight) {
+        goal = [((b.id % 9) - 4) * 1.25, 7 + (b.id % 5) * 1.1]; // 방패병을 쏘며 광장 앞에 선다
       } else if (HUMAN) {
         // 사람: 물체에서 3m 떨어져 천천히 돌며 보이는 쪽을 칠한다
         let t = b.target;
@@ -360,16 +365,16 @@ async function runRoom(r) {
           k = Math.max(0, d0 - t.r - 2) / d0;
         goal = [t.x * k, t.z * k];
       }
-      const rain = magic && boss.rain, wet = rain && inRain(b.x, b.z, rain);
+      const rain = fight && boss?.zone, inRain = (x, z) => inZone(x, z, rain), wet = rain && inRain(b.x, b.z);
       if (rain) {
         if (wet && Date.now() - rainAt >= b.rainDelay) {
           const exits = [];
           for (let r = .5; r <= 9 && !exits.length; r += .5) for (let i = 0; i < 24; i++) {
             const a = i * Math.PI / 12, x = b.x + Math.sin(a) * r, z = b.z + Math.cos(a) * r;
-            if (map.inside(x, z) && !inRain(x, z, rain)) exits.push([x, z]);
+            if (map.inside(x, z) && !inRain(x, z)) exits.push([x, z]);
           }
           goal = exits[0] ?? goal;
-        } else if (wet || inRain(...goal, rain)) goal = [b.x, b.z];
+        } else if (wet || inRain(...goal)) goal = [b.x, b.z];
       }
       let dx = goal[0] - b.x,
         dz = goal[1] - b.z,
@@ -382,7 +387,7 @@ async function runRoom(r) {
       }
       b.ws.send(P.encodeMove({ x: b.x, z: b.z, yaw: Math.atan2(dx, dz), pitch: 0, act: d > 0.1 ? 1 : 0 }));
       b.cool = Math.max(0, b.cool - dt);
-      if (magic && frozen.size) {
+      if (fight && frozen.size) {
         const friend = [...frozen.values()].find((p) => Math.hypot(p.x - b.x, p.z - b.z) <= 8);
         if (friend) {
           const dx = friend.x - b.x, dz = friend.z - b.z, dy = -.6, len = Math.hypot(dx, dy, dz);
@@ -398,9 +403,9 @@ async function runRoom(r) {
       if (orb) {
         const [x, y, z] = ORB, dy = y - 1.25,
           length = Math.hypot(x - b.x, dy, z - b.z);
-        if (b.cool <= 1e-9 && (magic || b.ammo > 0) && b.z >= 4 && length <= (HUMAN ? 15 : 25)) {
-          b.cool = HUMAN ? (magic ? 1.55 + Math.random() * .6 : .5 + Math.random() * .5) : P.LIMITS.cooldown;
-          if (!magic) b.ammo--;
+        if (b.cool <= 1e-9 && b.ammo > 0 && b.z >= 4 && length <= (HUMAN ? 15 : 25)) {
+          b.cool = HUMAN ? .5 + Math.random() * .5 : P.LIMITS.cooldown;
+          b.ammo--;
           json(b.ws, { t: "shot", no: ++b.no, orb: [b.x, 1.25, b.z, (x - b.x) / length, dy / length, (z - b.z) / length] });
           out.shots++;
         }
@@ -410,14 +415,15 @@ async function runRoom(r) {
       let mob = null,
         md = HUMAN ? 12 : 20;
       for (let [k, [x, z]] of mobs) if (Math.hypot(x - b.x, z - b.z) < md) (md = Math.hypot(x - b.x, z - b.z)), (mob = k);
-      if (mob !== null && !CALM && b.cool <= 1e-9 && (magic || b.ammo > 0)) {
+      if (mob !== null && !CALM && b.cool <= 1e-9 && b.ammo > 0) {
         b.cool = HUMAN ? 0.5 + Math.random() * 0.5 : P.LIMITS.cooldown;
-        if (!magic) b.ammo--;
+        b.ammo--;
         json(b.ws, { t: "shot", no: ++b.no, mob });
         out.shots++;
         ch.mobShots = (ch.mobShots ?? 0) + 1;
       }
-      if (b.cool <= 1e-9 && (magic || b.ammo > 0) && Math.hypot(b.target.x - b.x, b.target.z - b.z) <= (HUMAN ? 15 : 25)) {
+      if (fight) continue;
+      if (b.cool <= 1e-9 && b.ammo > 0 && Math.hypot(b.target.x - b.x, b.target.z - b.z) <= (HUMAN ? 15 : 25)) {
         let aim = b.target;
         if (HUMAN) {
           b.cool = 0.5 + Math.random() * 0.5;
@@ -426,7 +432,7 @@ async function runRoom(r) {
             if (near.length) aim = near[Math.floor(Math.random() * near.length)];
           }
         } else b.cool = P.LIMITS.cooldown;
-        if (!magic) b.ammo--;
+        b.ammo--;
         let cell = aim.cells[Math.floor(Math.random() * aim.cells.length)];
         // 사람은 자기 쪽에서 보이는 면만 맞힌다(물체 가운데에서 내 쪽 반)
         for (let k = 0; HUMAN && k < 12; k++) {

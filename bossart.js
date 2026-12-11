@@ -1,6 +1,8 @@
 import * as T from "three";
 import { material, merge, part, rng, shape as g, star, uni } from "./art.js";
-import { BOSS_RULE, BOSS_Y, ORB, orbRadius } from "./bossfight.js";
+import { BOSS_RULE, BOSS_Y } from "./bossfight.js";
+import { PLAZA } from "./stage3map.js";
+const ORB = [0, 1.36, 1.84]; // 물감이 번지기 시작하는 배 가운데(예전 구슬 자리)
 
 const INK = "#665b70", GOLD = "#ffd779", PALETTE = ["#f5a0b7", "#f7cc83", "#8edbd4", "#b6a1ed", "#87b9f0"];
 const mesh = (geo, color) => new T.Mesh(geo, new T.MeshBasicMaterial({ color }));
@@ -18,10 +20,10 @@ export function iceFigure(figure) {
 
 // 구슬에서 시작한 물감이 몸의 표면을 타고 번진다.
 export function bossArt(root, boss, geometry, sky) {
-  const wet = { value: 0 }, crack = { value: 0 }, mat = material({ FIGURE: 1 });
-  mat.uniforms = { ...uni, wet, crack };
+  const wet = { value: 0 }, crack = { value: 0 }, mad = { value: 0 }, mat = material({ FIGURE: 1 });
+  mat.uniforms = { ...uni, wet, crack, mad };
   mat.vertexShader = "varying vec3 bossLocal;\n" + mat.vertexShader.replace("vBake=bake;", "bossLocal=position; vBake=bake;");
-  mat.fragmentShader = "varying vec3 bossLocal; uniform float wet,crack;\n" + mat.fragmentShader.replace(
+  mat.fragmentShader = "varying vec3 bossLocal; uniform float wet,crack,mad;\n" + mat.fragmentShader.replace(
     "#include <colorspace_fragment>",
     `
     vec3 q = bossLocal - vec3(${ORB[0].toFixed(2)},${(ORB[1] - BOSS_Y).toFixed(2)},${ORB[2].toFixed(2)});
@@ -35,34 +37,14 @@ export function bossArt(root, boss, geometry, sky) {
     float split = abs(sin(3.4 * atan(q.y,q.x) + q.z + grain * 5.));
     float seam = (1. - smoothstep(.025,.13,split)) * smoothstep(.2,.8,crack);
     gl_FragColor.rgb = mix(gl_FragColor.rgb,vec3(1.,.87,.58),seam);
+    // 2페이즈: 아직 안 물든 곳이 붉은 보랏빛으로 맥박친다
+    gl_FragColor.rgb = mix(gl_FragColor.rgb,vec3(.55,.12,.3),mad * (1. - dye) * (.35 + .15 * sin(clock * 6.)));
     #include <colorspace_fragment>`
   );
   boss.add(new T.Mesh(geometry, mat));
 
-  const orb = new T.Mesh(g.ball, new T.ShaderMaterial({
-    uniforms: { clock: uni.clock },
-    vertexShader: "varying vec3 n; varying vec3 p; void main(){p=position;n=normalize(normalMatrix*normal);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",
-    fragmentShader: `uniform float clock; varying vec3 n; varying vec3 p;
-      void main(){
-        float swirl=atan(p.y,p.x)+sin(p.z*5.+clock*2.)*.7-clock*1.7;
-        vec3 color=.65+.35*cos(swirl+vec3(.15,2.24,4.34));
-        float glint=smoothstep(.77,.98,dot(normalize(n),normalize(vec3(-.44,.51,.75))));
-        gl_FragColor=vec4(mix(color,vec3(1.,.98,.84),.35+glint*.61),1.);
-        #include <colorspace_fragment>
-      }`,
-  }));
-  orb.position.set(ORB[0], ORB[1] - BOSS_Y, ORB[2]);
-  orb.visible = false;
-  boss.add(orb);
-  const arms = [];
-  for (const s of [-1, 1]) {
-    part(arms, g.ball, INK, s * 1.17, -.37, 1.67, 1.28, .43, .45, 0, s * .37, s * .24);
-    part(arms, g.ball, "#514258", s * .35, -.29, 2.1, .65, .58, .46, 0, 0, s * .24);
-  }
-  const cover = new T.Mesh(merge(arms), material({ FIGURE: 1 }));
-  cover.visible = false;
-  boss.add(cover);
-  const ringGeo = new T.CircleGeometry(BOSS_RULE.rainRadius, 64), lineGeo = new T.RingGeometry(BOSS_RULE.rainRadius - .09, BOSS_RULE.rainRadius, 64);
+  // 패턴 바닥 예고: 반지름 1짜리 원·테두리를 늘려 쓴다(낙하 원 셋, 파도 고리, 안전지대의 빛나는 원 셋 + 광장 전체)
+  const ringGeo = new T.CircleGeometry(1, 64), lineGeo = new T.RingGeometry(.96, 1, 64);
   const shadows = Array.from({ length: 3 }, () => {
     const disc = mesh(ringGeo, "#2b153a"), rim = mesh(lineGeo, "#ac79ba");
     for (const m of [disc, rim]) {
@@ -83,6 +65,17 @@ export function bossArt(root, boss, geometry, sky) {
   });
   ink.visible = false;
   root.add(ink);
+  // 안전지대: 광장 전체를 덮는 어두운 원과 그 위 빛나는 원 셋
+  const flood = mesh(ringGeo, "#2b153a");
+  const glows = [0, 1, 2].map(() => mesh(ringGeo, "#fff1a8"));
+  for (const m of [flood, ...glows]) {
+    m.material.transparent = true;
+    m.material.depthWrite = false;
+    m.rotation.x = -Math.PI / 2;
+    m.visible = false;
+    root.add(m);
+  }
+  flood.scale.setScalar(PLAZA + .5);
 
   const guardian = new T.Group(), crown = [], bird = new T.Group();
   const bigStar = mesh(star(), "#ffe19a");
@@ -120,39 +113,53 @@ export function bossArt(root, boss, geometry, sky) {
   spray.visible = false;
   root.add(spray);
 
-  let target = 0;
+  let target = 0, rage = false;
   return {
     state(b) {
       target = b.points / b.goal;
-      cover.visible = target < 1 && b.action === "cover";
-      orb.visible = target < 1 && !cover.visible;
-      orb.scale.setScalar(orbRadius(b));
+      rage = b.stage === 3 && target < 1;
     },
-    rain(spots, progress) {
-      // 그림자가 가장 짙어질 때 잉크 방울이 바닥까지 떨어진다.
-      ink.visible = !!spots && progress > .84;
+    // zone = {kind, spots: [[x, z, r]]} 또는 없음. progress 0→1이 되면 떨어진다.
+    rain(zone, progress) {
+      const safe = zone?.kind === "safe", wave = zone?.kind === "wave";
+      flood.visible = safe;
+      glows.forEach((m, i) => {
+        m.visible = safe;
+        if (!safe) return;
+        const [x, z, r] = zone.spots[i];
+        m.position.set(x, .05, z);
+        m.scale.setScalar(r * (1 + .04 * Math.sin(progress * 30)));
+        m.material.opacity = .45 + .3 * progress;
+      });
+      if (safe) (flood.position.y = .043), (flood.material.opacity = .2 + .55 * progress);
+      // 파도: 정령 둘레 고리가 짙어지다 끝에 바깥으로 퍼진다(그 안이 맞는 자리)
+      const spots = zone && !safe ? zone.spots : null;
+      // 그림자가 가장 짙어질 때 잉크 방울이 바닥까지 떨어진다(낙하만).
+      ink.visible = zone?.kind === "drop" && progress > .84;
       if (ink.visible) drops.forEach(({ m, x, z, lag }, i) => {
         const [cx, cz] = spots[i % spots.length], t = (progress - .84) / .16 - lag;
         m.visible = t > 0 && t < .79;
         m.position.set(cx + x, 8 * (1 - (t / .79) ** 2), cz + z);
       });
       shadows.forEach(([disc, rim], i) => {
-        disc.visible = rim.visible = !!spots;
-        if (!spots) return;
-        const [x, z] = spots[i];
+        disc.visible = rim.visible = !!spots?.[i];
+        if (!disc.visible) return;
+        const [x, z, r] = spots[i], s = wave ? r * (.35 + .65 * progress) : r;
         disc.position.set(x, .045, z);
         rim.position.set(x, .047, z);
+        disc.scale.setScalar(s);
+        rim.scale.setScalar(s);
         disc.material.opacity = .19 + .66 * progress;
         rim.material.opacity = .56 + .30 * progress;
       });
     },
     update(dt) {
       wet.value = T.MathUtils.lerp(wet.value, target, 1 - Math.exp(-dt * 10));
+      mad.value += ((rage ? 1 : 0) - mad.value) * Math.min(1, dt * 2);
     },
     purify(t) {
       wet.value = target = 1;
-      orb.visible = false;
-      cover.visible = false;
+      rage = false;
       crack.value = T.MathUtils.smoothstep(t, .22, 2.2);
       boss.visible = t < 2.5;
       boss.scale.setScalar(1 + .1 * crack.value);
