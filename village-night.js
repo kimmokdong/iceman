@@ -8,7 +8,7 @@ import { effects } from "./festival.js";
 import { createHud } from "./hud.js";
 import { nightSky } from "./landmarks.js";
 import { pose } from "./motion.js";
-import { buildVillage } from "./stage2.js";
+import { bough, buildVillage } from "./stage2.js";
 import { snowFx } from "./snowball.js";
 import { snowEnd } from "./protocol.js";
 import { sound } from "./sound.js";
@@ -173,9 +173,14 @@ export function nightWalk({ scene, camera, controls, player, canvas, net, onSett
 
 export function villageCeremony(scene, hud, preview) {
   const bulbs = [];
-  for (let i = 0; i < 112; i++) {
-    const f = i / 112, a = i * .53, r = 3.48 * (1 - .84 * f);
-    part(bulbs, shape.ball, i % 5 ? "#ffd27a" : "#ff969a", r * Math.sin(a), 1.85 + f * 9, r * Math.cos(a), .105);
+  // 전구 수는 그대로 두고 작은 구의 면을 줄여 가지마다 늘어진 줄을 따라 배치한다.
+  for (const [k, count] of [24, 22, 20, 18, 16, 12].entries()) {
+    for (let i = 0; i < count; i++) {
+      const a = i * 2 * Math.PI / count + k * .36;
+      const { radius, base, drop } = bough(k, a);
+      const r = radius * (1 - drop / 2.8) + .09;
+      part(bulbs, shape.low, i % 5 ? "#ffcd54" : "#ff9784", r * Math.sin(a), base + drop, r * Math.cos(a), .127);
+    }
   }
   const lights = new T.Mesh(merge(bulbs), material({ TREE_LIGHT: 1 }));
   scene.add(lights);

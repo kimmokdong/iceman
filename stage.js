@@ -551,6 +551,7 @@ export async function start({ online = null, watch = false } = {}) {
     time += dt;
     if (!ch) return;
     const { scene, world, player, game, input, free } = ch;
+    uni.foot.value.set(1e4, 1e4);
     quality.frame(raw, now);
     if (enteringBook) {
       wash(ch.view() ?? scene, camera);
@@ -662,6 +663,7 @@ export async function start({ online = null, watch = false } = {}) {
     // 좁은 곳에 끼어 카메라가 내 눈사람 몸 안까지 당겨지면 이 화면에서만 내 눈사람을 숨긴다(1인칭처럼 보인다)
     const inside = Math.hypot(view.position.x - player.position.x, view.position.y - player.position.y - .9, view.position.z - player.position.z) < .85;
     if (inside) player.visible = false;
+    if (player.visible) uni.foot.value.set(px, pz);
     wash(scene, view);
     if (inside) player.visible = true;
     // 시험용(M0): lab.rec가 배열이면 프레임마다 부분별 ms를 쌓는다. render에는 격자 GPU 업로드가 들어 있다.

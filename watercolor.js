@@ -22,21 +22,22 @@ uniform sampler2D tColor,tDepth,tNoiseA,tNoiseB;
 uniform vec2 res;
 uniform float near,far,scale,glowK;
 varying vec2 vUv;
-${noiseFns}
 vec3 col(vec2 uv){return pow(max(texture2D(tColor,uv).rgb,0.),vec3(1./2.2));}
 float zat(vec2 uv){float d=texture2D(tDepth,uv).x;return near*far/(far-d*(far-near));}
 float lum(vec3 c){return dot(c,vec3(.3,.59,.11));}
 void main(){
  // 모든 크기는 CSS 픽셀 기준이라 해상도 배율이 바뀌어도 그림체가 같다.
- vec2 q=gl_FragCoord.xy/scale,px=scale/res;
+ vec2 px=scale/res;
  vec4 nA=texture2D(tNoiseA,vUv),nB=texture2D(tNoiseB,vUv);
  // 1. 물감 번짐: 색만 종이 결을 따라 몇 픽셀 밀려서 선과 어긋난다.
- vec2 bleed=(nA.xy-.5)*8.;
+ vec2 bleed=(nA.xy-.5)*6.2;
  vec2 uv=vUv+bleed*px;
  vec3 c=col(uv),o=col(vUv);
- vec3 b=vec3(0.);
- for(int i=0;i<8;i++){float a=float(i)*.785398;b+=col(uv+vec2(cos(a),sin(a))*3.*px);}
- b/=8.;
+ // 안료 경계와 선을 같은 네 표본으로 판별한다.
+ float r=1.05+nB.y*.62;
+ vec2 dx=vec2(r,0.)*px,dy=vec2(0.,r)*px;
+ vec3 cl=col(vUv-dx),cr=col(vUv+dx),cd=col(vUv-dy),cu=col(vUv+dy);
+ vec3 b=(cl+cr+cd+cu)*.25;
  // 전구·창문·별처럼 스스로 빛나는 곳은 선과 얼룩을 피하고 주변으로 빛이 번진다.
  float light=smoothstep(.78,.92,max(o.r,max(o.g,o.b)))*smoothstep(.12,.3,max(o.r,max(o.g,o.b))-min(o.r,min(o.g,o.b)));
  // 2. 안료 고임: 같은 면 안의 색 경계만 살짝 진해진다(군중 둘레 회색 테두리 방지로 약하게).
@@ -52,30 +53,28 @@ void main(){
  c=mix(vec3(lum(c)),c,1.14);
  // 4. 종이 결과 입자: 종이 골짜기에 안료가 더 낀다(어두운 색일수록 더 거칠게).
  float paper=nB.x;
- c*=1.-(paper-.5)*(.08+.26*(1.-lum(c)));
+ c*=1.-(paper-.5)*(.065+.21*(1.-lum(c)));
  // 5. 가장 밝은 곳은 칠하지 않은 종이로 남긴다.
- c=mix(c,vec3(.985,.965,.925),smoothstep(.82,.96,lum(c))*.7*(1.-light));
+ c=mix(c,vec3(.985,.965,.925),smoothstep(.86,.99,lum(c))*.55*(1.-light));
  // 6. 연필 선: 깊이가 꺾이는 곳(윤곽·주름)과 같은 면 안에서 어두워지는 색 경계에 가늘고 옅게.
- float r=.9+nB.y*.7;
- vec2 dx=vec2(r,0.)*px,dy=vec2(0.,r)*px;
+ // 가까운 윤곽은 선명하게, 먼 능선은 종이색에 부드럽게 섞는다.
  float z=zat(vUv),zl=zat(vUv-dx),zr=zat(vUv+dx),zd=zat(vUv-dy),zu=zat(vUv+dy);
  float zmin=min(z,min(min(zl,zr),min(zd,zu)));
  float crease=max(abs(zl+zr-2.*z),abs(zd+zu-2.*z))/zmin;
  float edge=smoothstep(.015,.08,crease);
- vec3 cl=col(vUv-dx),cr=col(vUv+dx),cd=col(vUv-dy),cu=col(vUv+dy);
- float darker=step(lum(o),lum(cl+cr+cd+cu)*.25+.01); // 색 경계선은 어두운 쪽에만 긋는다
+ float darker=step(lum(o),lum(b)+.01); // 색 경계선은 어두운 쪽에만 긋는다
  float white=smoothstep(.86,.96,max(max(lum(cl),lum(cr)),max(lum(cd),lum(cu)))); // 눈송이처럼 흰 점 둘레에는 색 경계선을 긋지 않는다
  edge=max(edge,.45*darker*(1.-white)*smoothstep(.2,.45,length(cr-cl)+length(cu-cd)));
  edge*=(1.-smoothstep(28.,75.,zmin))*(1.-light); // 먼 산·별과 빛나는 점에는 선을 긋지 않는다
- edge*=mix(.35,1.,smoothstep(.22,.42,vn(q*.045+zmin)))*(.6+.4*nB.z); // 끊어지고 흑연이 거친 선
- c=mix(c,c*vec3(.46,.44,.5),edge*.7);
+ edge*=mix(.46,1.,smoothstep(.18,.5,nA.z))*(.68+.32*nB.z); // 끊어지고 흑연이 거친 선
+ c=mix(c,c*vec3(.39,.32,.45),edge*.81);
  // 7. 빛 번짐: 주변 밝은 빛이 종이 위로 따뜻하게 스민다.
  vec3 glow=vec3(0.);
- if(glowK>0.)for(int i=0;i<8;i++){float a=float(i)*.785398+.39;vec3 g=col(vUv+vec2(cos(a),sin(a))*9.*px);glow+=g*smoothstep(.86,.97,max(g.r,max(g.g,g.b)))*smoothstep(.15,.35,max(g.r,max(g.g,g.b))-min(g.r,min(g.g,g.b)));}
- c+=vec3(1.,.78,.42)*glow*.09*glowK;
+ if(glowK>0.)for(int i=0;i<4;i++){float a=float(i)*1.570796+.785398;vec3 g=col(vUv+vec2(cos(a),sin(a))*7.*px);glow+=g*smoothstep(.86,.97,max(g.r,max(g.g,g.b)))*smoothstep(.15,.35,max(g.r,max(g.g,g.b))-min(g.r,min(g.g,g.b)));}
+ c+=vec3(1.,.78,.42)*glow*.19*glowK;
  // 8. 종이 여백: 화면 가장자리는 물감이 덜 닿아 종이색으로 바랜다.
  vec2 m=(vUv-.5)*vec2(res.x/res.y,1.);
- c=mix(c,vec3(.97,.95,.91),smoothstep(.62,1.,length(m)+(nB.w-.5)*.25)*.75);
+ c=mix(c,vec3(.97,.95,.91),smoothstep(.68,1.04,length(m)+(nB.w-.5)*.19)*.52);
  gl_FragColor=vec4(c,1.);
 }`;
 
@@ -151,7 +150,7 @@ export function watercolor(renderer) {
     renderer.render(post, flat);
     renderer.info.autoReset = true;
   };
-  // 품질 단계(설계 7-1): MSAA 표본 수와 빛 번짐 세기. 빛 번짐 0이면 8번 읽는 반복도 건너뛴다.
+  // 품질 단계(설계 7-1): MSAA 표본 수와 빛 번짐 세기. 빛 번짐 0이면 4번 읽는 반복도 건너뛴다.
   paint.setQuality = ({ msaa, glow }) => {
     mat.uniforms.glowK.value = glow;
     if (target.samples !== msaa) {

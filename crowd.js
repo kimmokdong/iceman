@@ -10,6 +10,9 @@ export const colors = [
   "#467da0",
   "#bf7189",
 ];
+// 챙 안에 가려진 밑면을 생략하고 꼭짓점만 눕힌다.
+const santaHat = new T.ConeGeometry(.34, .365, 12, 1, true);
+santaHat.applyMatrix4(new T.Matrix4().makeShear(0, 0, -.49, 0, 0, 0));
 export function figure(variant, lod, custom = {}) {
   let parts = [],
     acc = custom.color || colors[variant % 6],
@@ -89,9 +92,10 @@ export function figure(variant, lod, custom = {}) {
     p(g.pole, acc, 0, 1.32, 0, 0.36, 0.1, 0.34);
   }
   if (hat === 2) {
-    big(g.cone, acc, -0.04, 1.52, 0, 0.33, 0.46, 0.32, 0, 0, 0.24);
-    big(sphere, "#fff1d6", -0.095, 1.74, 0, 0.09);
-    big(g.pole, "#e8e2d9", 0, 1.325, 0, 0.348, 0.1, 0.33);
+    // 산타 모자의 끝을 옆으로 접고 방울을 키워 뒤에서도 구별한다.
+    big(santaHat, acc, -.089, 1.518, 0);
+    big(sphere, "#fff2d7", -0.175, 1.685, 0, 0.101);
+    big(g.pole, "#fff0e1", 0, 1.325, 0, 0.374, 0.123, 0.36);
   }
   if (!lod) {
     let accessory = custom.accessory ?? variant % 4;
@@ -104,7 +108,7 @@ export function figure(variant, lod, custom = {}) {
     if (accessory === 3) {
       big(g.box, "#9e613e", 0, 0.51, -0.415, 0.47, 0.39, 0.19);
       p(g.box, "#ba7c4d", 0, 0.59, -0.5, 0.49, 0.17, 0.09, -0.11);
-      p(g.gem, "#ffcb64", 0, 0.49, -0.56, 0.075, 0.081, 0.023);
+      p(g.gem, "#ffe090", 0, 0.49, -0.56, 0.082, 0.09, 0.023);
       for (let x of [-0.18, 0.18])
         p(g.box, "#805037", x, 0.69, -0.37, 0.055, 0.28, 0.07);
     }

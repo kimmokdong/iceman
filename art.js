@@ -48,6 +48,7 @@ export const uni = Object.fromEntries(
     nightVillage: 0,
     plazaDim: 0,
     goldenReach: -8,
+    foot: new T.Vector2(1e4, 1e4), // 걷는 눈사람 아래의 수채 그림자 중심
     village: 1, // 별빛 광장 전용 바닥 무늬·가로등 빛 웅덩이. 다른 장에서는 0
     pools: 1, // 원점 둘레 따뜻한 빛 웅덩이 세기(프롤로그 책상 장면은 0: 원점에 놓인 작은 책상이 온통 노래진다)
     // 색 되찾기 격자(paintgame.js가 채운다). 기본값은 1칸짜리 "모두 칠해짐"이라 게임 밖에서는 평소처럼 보인다.
@@ -101,6 +102,7 @@ varying vec2 vBake; uniform float baked,matcap; uniform float mode,bands,soft,sa
 uniform vec3 shadow,ink,lamp;
 uniform float nightVillage,plazaDim,goldenReach,pools;
  #ifndef FIGURE
+uniform vec2 foot;
 uniform sampler3D paint; uniform vec3 paintMin,paintSize; uniform float farFill,restWave; uniform vec2 restFrom;
  #ifdef SPIRIT
  uniform float awake;
@@ -114,7 +116,8 @@ void main(){
  float d=dot(n,normalize(vec3(-.48,.91,.36)))*.5+.5;
  float stages=max(2.,bands+(book?1.:0.));
  float a=d*(stages-1.);
- if(mode==4.) a+=(vn(vP.xz*1.3+vP.y*1.1)-.5)*.6; // 수채: 그늘 경계를 붓으로 칠한 듯 흔들리게
+ float brush=mode==4.?vn(vP.xz*1.3+vP.y*1.1):.5;
+ if(mode==4.) a+=(brush-.5)*.50; // 수채: 그늘 경계를 붓으로 칠한 듯 흔들리게
  float edge=mode==2.?.019:soft+.012;
  float ramp=(floor(a)+smoothstep(.52-edge,.52+edge,fract(a)))/(stages-1.);
  if(mode==4.) ramp=smoothstep(.15,.95,a/(stages-1.)); // 수채: 칸 나눔 없이 부드럽게 번진 그늘
@@ -125,7 +128,7 @@ void main(){
  c*=mix(mode==0.?vec3(.56):shadow+vec3(.034),lamp*lux+.035,ramp);
  if(mode==3.){c=mix(c,c*vec3(.95,.91,1.12)+vec3(.015,.011,.028),.52);}
  if(mode==2.)c=mix(vec3(dot(c,vec3(.21,.72,.07))),c,1.24)*mix(.88,1.05,step(.55,d));
- if(mode!=0.){
+ if(mode!=0.&&mode!=4.){
  float grain=sin(vP.x*3.1+sin(vP.z*2.)+vP.y*4.);
  c*=1.+grain*(mode==2.?.009:.034);
  // 동화책: 종이 섬유처럼 잘게 얼룩진 질감
@@ -133,17 +136,27 @@ void main(){
  c*=1.-ao*max(0.,-n.y);
  c*=mix(1.,vBake.x,ao)*mix(1.,vBake.y,baked);
  vec3 vn=normalize(mat3(viewMatrix)*n);
- if(mode!=4.) c+=vec3(.86,.69,.49)*matcap*pow(max(0.,dot(vn,normalize(vec3(-.36,.58,.72)))),12.);
- if(mode!=4.) c+=vec3(.15,.17,.29)*rim*pow(1.-max(dot(n,normalize(cameraPosition-vP)),0.),3.);
+ c+=vec3(.86,.69,.49)*matcap*pow(max(0.,dot(vn,normalize(vec3(-.36,.58,.72)))),12.);
+ c+=vec3(.15,.17,.29)*rim*pow(1.-max(dot(n,normalize(cameraPosition-vP)),0.),3.);
  }
- float pool=pools*(exp(-.047*dot(vP.xz,vP.xz))+exp(-.22*dot(vP.xz-vec2(-8.1,4.9),vP.xz-vec2(-8.1,4.9)))+exp(-.22*dot(vP.xz-vec2(9.,1.9),vP.xz-vec2(9.,1.9))));
  #ifndef FIGURE
+ float pool=pools*exp(-.047*dot(vP.xz,vP.xz));
+ if(village>.5) pool+=pools*(exp(-.22*dot(vP.xz-vec2(-8.1,4.9),vP.xz-vec2(-8.1,4.9)))+exp(-.22*dot(vP.xz-vec2(9.,1.9),vP.xz-vec2(9.,1.9))));
+ #ifdef VILLAGE_SQUARE
+ if(vP.y<.05 && n.y>.996 && dot(vP.xz,vP.xz)<225.){
+ #else
  if(village>.5 && vP.y<.38 && n.y>.996 && dot(vP.xz,vP.xz)<225.){
+ #endif
  vec2 pavement=vP.xz*vec2(.76,1.04);pavement.x+=.5*mod(floor(pavement.y),2.);
  vec2 cell=floor(pavement);vec2 tile=fract(pavement);tile=min(tile,1.-tile);
  float seam=smoothstep(.006,.035,min(tile.x,tile.y));
  float stone=fract(sin(dot(cell,vec2(17.13,47.77)))*4183.);
- c*=mix(.65,.89+stone*.17,seam);
+ c*=mix(.76,.89+stone*.17,seam);
+ #ifdef VILLAGE_SQUARE
+ // 나무와 선물 밑의 그늘은 바닥색에 직접 섞는다.
+ float shade=nightVillage>0.?1.-smoothstep(5.,12.,dot(vP.xz,vP.xz)):1.-smoothstep(.2,2.,dot(vP.xz,vP.xz));
+ c*=mix(vec3(1.),vec3(.38,.41,.61),shade);
+ #endif
  }
  if(village>.5 && mode==4.&&n.y>.9&&vP.y<.4){
  float k=floor(atan(vP.x,vP.z)/.448799+.5);
@@ -161,9 +174,16 @@ void main(){
  #endif
  if(mode==4.){
  // 수채: 물체에 붙은 물감 농도 얼룩과 따뜻한·차가운 물감 섞임. 선·번짐·종이 결은 watercolor.js 후처리가 맡는다.
- float wash=vn(vP.xz*.35+vP.y*.5)*.55+vn(vP.xz*1.4-vP.y*1.1)*.3+vn(vP.xz*4.-vP.y*3.)*.15;
- c*=.76+.44*wash;
- c*=mix(vec3(1.05,.98,.93),vec3(.93,.98,1.07),vn(vP.xz*.18-vP.y*.25)); // 따뜻한 물감과 차가운 물감이 섞인 자리
+ // 한 번 구한 수채 얼룩을 번짐, 색 온도와 종이의 여백에도 공유한다.
+ float stain=vn(vP.xz*.34+vP.y*.48);
+ float wash=.58*stain+.42*brush;
+ c*=mix(vec3(.86,.81,.86),vec3(1.20,1.18,1.12),wash);
+ c*=mix(1.,vBake.x,ao)*mix(1.,vBake.y,baked);
+ c*=1.-ao*max(0.,-n.y);
+ #ifdef FIGURE
+ // 직접광이 강한 왕궁에서도 흰 얼굴의 형태를 보존한다.
+ c=mix(c,min(c,vec3(1.,.96,.97)),.81);
+ #endif
  }
  // 동화책: 눈·돌처럼 무채색인 면은 그대로 두고 빨강·초록 같은 색만 채도를 올린다.
  float chroma=max(vColor.r,max(vColor.g,vColor.b))-min(vColor.r,min(vColor.g,vColor.b));
@@ -179,8 +199,10 @@ void main(){
  float gold=1.-smoothstep(goldenReach-4.,goldenReach+4.,d);
  float wave=(1.-smoothstep(.4,3.5,abs(d-goldenReach)))*smoothstep(0.,8.,goldenReach);
  float air=mix(.66,.90,gold)*(1.-plazaDim*.30*(1.-smoothstep(4.,18.,d)));
- c=c*mix(vec3(.54,.68,1.10),vec3(1.,.88,.74),gold)*air;
- c+=(gold*.68+wave)*vec3(.17,.10,.024);
+ // 야경의 청보라 그늘을 유지한 채 점등 파동과 트리 주변만 호박색으로 비춘다.
+ float warmth=gold*(1.-smoothstep(2.,13.,d));
+ c*=mix(vec3(.47,.61,1.06),vec3(.97,.88,.84),gold*.58+warmth*.42)*air;
+ c+=(warmth*.23+wave)*vec3(.19,.105,.022);
  #ifdef LIGHT
  c=mix(c,vColor*(1.05+.75*gold),1.-plazaDim*.72*(1.-smoothstep(5.,16.,d)));
  #endif
@@ -199,25 +221,39 @@ void main(){
  f=max(f,awake); // 깨어난 정령은 움직여도 색이 그대로(spirits.js)
  #endif
  // 격자(0.5m) 모양이 드러나지 않게 큰 얼룩 + 잔 번짐 두 겹 잡음으로 경계를 흔든다.
- float edgeN=vn(vP.xz*1.3+vP.y*1.1)*.6+vn(vP.zx*4.3-vP.y*3.1+7.)*.4;
+ // 완전히 마른 종이나 복원이 끝난 곳은 어느 잡음값에서도 경계가 생기지 않는다.
+ float edgeN=brush;
+ if(f>0. && f<1.) edgeN=brush*.6+vn(vP.zx*4.3-vP.y*3.1+7.)*.4;
  float wet=smoothstep(.4,.6,f+(edgeN-.5)*.55);
- float l=dot(vColor,vec3(.3,.59,.11));
- vec3 sk=mix(vec3(.64,.63,.71),vec3(.97,.95,.91),ramp)*(.82+.22*l);
- sk*=1.-.1*step(.5,fract((gl_FragCoord.x-gl_FragCoord.y)*.15))*(1.-smoothstep(.25,.6,ramp)); // 그늘에만 연필 빗금
- sk*=mix(.43,1.,ceremony);
- #ifdef BACKDROP
- sk=mix(sk,vec3(.97,.95,.91),.72); // 칠할 수 없는 배경: 빗금 없이 옅은 밑그림(색을 넣지 않고 칠할 물체와 구별)
- #endif
- // 번진 가장자리는 안료가 고여 진한 테두리로 남는다(수채화의 마른 테두리). 테두리 안쪽은 종이 결 얼룩.
- float rim=smoothstep(.0,.25,wet)*(1.-smoothstep(.35,.8,wet));
- c=mix(sk,c*(1.-.06*(vn(vP.xz*6.+vP.y*5.)-.5)),wet)*(1.-.3*rim);
+ if(wet>=1.){
+   c*=.96+.08*brush;
+ }else{
+   float l=dot(vColor,vec3(.3,.59,.11));
+   vec3 sk=mix(vec3(.55,.54,.68),vec3(.965,.93,.86),ramp)*(.76+.24*l);
+   sk*=1.-.1*step(.5,fract((gl_FragCoord.x-gl_FragCoord.y)*.15))*(1.-smoothstep(.25,.6,ramp)); // 그늘에만 연필 빗금
+   sk*=mix(.43,1.,ceremony);
+   #ifdef BACKDROP
+   sk=mix(sk,vec3(.97,.95,.91),.72); // 칠할 수 없는 배경: 빗금 없이 옅은 밑그림(색을 넣지 않고 칠할 물체와 구별)
+   #endif
+   // 번진 가장자리는 안료가 고여 진한 테두리로 남는다(수채화의 마른 테두리). 테두리 안쪽은 종이 결 얼룩.
+   float rim=smoothstep(.0,.25,wet)*(1.-smoothstep(.35,.8,wet));
+   // 복원된 면 안쪽은 선명하게, 아직 젖은 경계에는 얇은 금빛 종이 여백을 남긴다.
+   float fringe=4.*wet*(1.-wet);
+   c=mix(sk,c*(.96+.08*brush),wet)*(1.-.32*rim);
+   c+=vec3(.22,.125,.032)*fringe*smoothstep(.26,.75,brush);
+ }
+ if(vP.y<.08 && n.y>.94 && village<.5){
+   vec2 offset=(vP.xz-foot)*vec2(1.42,1.94);
+   float contact=1.-smoothstep(.09,1.04,dot(offset,offset)+.11*(brush-.5));
+   c*=mix(vec3(1.),vec3(.49,.50,.68),contact);
+ }
  }
  #endif
  #ifdef INK
  c=mix(ink,vColor,book?.06:mode==2.?.008:.066);
  #endif
- if(nightVillage>0.) c=mix(c,vec3(.048,.063,.16),smoothstep(32.,130.,vDepth)*.55);
- else if(mode==4.) c=mix(c,vec3(.6,.58,.8),smoothstep(30.,100.,vDepth)*.55); else c=book?mix(c,vec3(.16,.22,.45),smoothstep(38.,105.,vDepth)*.6):mix(c,vec3(.090,.096,.235),smoothstep(32.,98.,vDepth)*.76);
+ if(nightVillage>0.) c=mix(c,vec3(.058,.085,.213),smoothstep(21.,100.,vDepth)*.69);
+ else if(mode==4.) c=mix(c,vec3(.6,.58,.8),smoothstep(23.,92.,vDepth)*.58); else c=book?mix(c,vec3(.16,.22,.45),smoothstep(38.,105.,vDepth)*.6):mix(c,vec3(.090,.096,.235),smoothstep(32.,98.,vDepth)*.76);
  gl_FragColor=vec4(c,1.);
  #include <colorspace_fragment>
 }`;

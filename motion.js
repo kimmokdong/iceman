@@ -44,8 +44,10 @@ export function pose(actor, t, action) {
     x += Math.sin(t * 0.54 * speed + actor.phase) * 1.25;
     z += Math.cos(t * 0.54 * speed + actor.phase) * 1.25;
     rot = t * 0.54 * speed + actor.phase + 1.57;
-    bob = Math.abs(s) * 0.12;
-    tilt = 0.1 * s;
+    const hop = Math.abs(s);
+    bob = hop * 0.12;
+    stretch = 0.955 + hop * 0.085;
+    tilt = 0.12 * s;
   }
   if (action === "집결") {
     let factor = 1 - 0.28 * (1 - Math.exp(-t * 0.5));

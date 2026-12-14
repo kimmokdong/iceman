@@ -1,4 +1,4 @@
-﻿import * as T from "three";
+import * as T from "three";
 import { part, merge, mergeMesh, material, shape as g, rng, uni } from "./art.js";
 import { paperPine, paperRidges } from "./popup.js";
 import { loadHomes } from "./assets.js";
@@ -50,6 +50,63 @@ c=mix(mix(vec3(.92,.91,.92),vec3(.78,.79,.82),h),c,farFill);gl_FragColor=vec4(c,
   );
   sky.renderOrder = -5;
   scene.add(sky);
+}
+
+// 밤 트리의 가지와 전구가 한 층의 폭과 처짐을 공유한다. 낮의 색칠 격자와 난수 순서는 건드리지 않는다.
+export function bough(k, a) {
+  const radius = 3.36 - k * .45;
+  const dip = Math.cos(5 * a + k * 2);
+  return { radius, base: 1.24 + k * 1.5, drop: .57 - .21 * dip };
+}
+
+function festivalTree(p, x, z) {
+  // 눈과 가지 끝을 서로 다른 주기로 굽혀 둥근 눈더미와 삐친 잎을 만든다.
+  const tier = (k, snow) => {
+    const geo = new T.ConeGeometry(1, 1, 28);
+    const pos = geo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const a = Math.atan2(pos.getX(i), pos.getZ(i));
+      const { radius, base } = bough(k, a);
+      const tip = pos.getY(i) > 0;
+      const tooth = Math.cos(14 * a);
+      const lift = snow ? .94 + .27 * Math.cos(5 * a + k) + .15 * Math.sin(8 * a) : .15 * tooth + .08 * Math.sin(5 * a + k);
+      const scale = radius * (1 - lift / 2.8) * (snow ? 1.10 : .96 - .055 * tooth);
+      pos.setXYZ(i, pos.getX(i) * scale, base + (tip ? 2.8 : lift), pos.getZ(i) * scale);
+    }
+    geo.computeVertexNormals();
+    p(geo, snow ? "#e0edff" : ["#125044", "#126555", "#208063"][k % 3], x, 0, z);
+    geo.dispose();
+  };
+  const outline = [[0,.09],[-.49,.32],[-.64,.21],[-.60,-.22],[-.43,-.26],[-.14,-.12],[-.4,-.64],[-.19,-.54],[-.09,-.68],[0,-.17],[.13,-.64],[.22,-.48],[.42,-.56],[.14,-.1],[.49,-.23],[.63,-.16],[.62,.22],[.47,.32]];
+  const bow = new T.ExtrudeGeometry(new T.Shape(outline.map(([u,v]) => new T.Vector2(u,v))), { depth: .11, bevelEnabled: false });
+  for (let k = 0; k < 6; k++) {
+    tier(k, false);
+    tier(k, true);
+    for (let j = 0; j < 3; j++) {
+      const a = j * 2 * Math.PI / 3 + (k % 2 ? -.43 : k === 2 ? -.29 : .63);
+      const { radius, base } = bough(k, a);
+      const r = radius * .88, h = base + .49, s = 1.09 - .087 * k;
+      const dx = Math.sin(a), dz = Math.cos(a);
+      if (k % 2) {
+        p(g.gem, "#ffac36", x + dx * r, h, z + dz * r, .26);
+      } else {
+        p(bow, "#f21743", x + dx * r, h, z + dz * r, s, s, s, 0, a, .12);
+        p(g.gem, "#ffac36", x + dx * (r + .13), h, z + dz * (r + .13), .16 * s);
+      }
+    }
+  }
+  bow.dispose();
+  // 선물과 리본을 나무와 같은 정적 메시로 합친다.
+  for (let i = 0; i < 14; i++) {
+    const a = i * Math.PI / 7, h = [.72, 1.04, .58, .88][i % 4];
+    const px = x + Math.sin(a) * 2.28, pz = z + Math.cos(a) * 2.28;
+    const wrap = ["#e52249", "#4275ba", "#ed6732", "#9f3872", "#208874"][i % 5];
+    const ribbon = i % 3 ? "#ffca4a" : "#ffefbc";
+    p(g.box, wrap, px, h / 2, pz, .87, h, .79, 0, a);
+    p(g.box, ribbon, px, h / 2, pz, .15, h + .02, .81, 0, a);
+    p(g.box, ribbon, px, h / 2, pz, .89, h + .02, .14, 0, a);
+    p(g.gem, ribbon, px, h + .065, pz, .19, .11, .15);
+  }
 }
 
 export async function buildVillage(scene, night = false) {
@@ -258,12 +315,12 @@ export async function buildVillage(scene, night = false) {
 
   // ── 땅: 눈 덮인 마을, 트리 광장 돌바닥, 십자 큰길, 네모 골목 ──
   p(g.box, "#eef1f8", 0, -0.1, 0, 320, 0.2, 320);
-  p(g.disc, "#e4dccb", 0, 0.008, 0, PLAZA, 0.016, PLAZA);
-  for (let a of [0, Math.PI / 2]) p(g.box, "#cdbd9f", 0, 0.012, 0, a ? 2 * HALF : ROAD, 0.02, a ? ROAD : 2 * HALF);
+  p(g.disc, "#d7d6e8", 0, 0.008, 0, PLAZA, 0.016, PLAZA);
+  for (let a of [0, Math.PI / 2]) p(g.box, "#c3bdd0", 0, 0.012, 0, a ? 2 * HALF : ROAD, 0.02, a ? ROAD : 2 * HALF);
   for (let [sx, sz] of [[1, 0], [-1, 0], [0, 1], [0, -1]])
-    p(g.box, "#c9b89a", sx * ALLEY, 0.014, sz * ALLEY, sx ? ALLEY_W : 2 * ALLEY + ALLEY_W, 0.02, sz ? ALLEY_W : 2 * ALLEY + ALLEY_W);
+    p(g.box, "#b5b3c8", sx * ALLEY, 0.014, sz * ALLEY, sx ? ALLEY_W : 2 * ALLEY + ALLEY_W, 0.02, sz ? ALLEY_W : 2 * ALLEY + ALLEY_W);
   for (const [sx, sz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-    p(g.box, "#c5b393", sx * OUTER, 0.017, sz * OUTER,
+    p(g.box, "#b7acbf", sx * OUTER, 0.017, sz * OUTER,
       sx ? OUTER_W : OUTER * 2 + OUTER_W, 0.02, sz ? OUTER * 2 + OUTER_W : OUTER_W);
   }
   for (let i = 0; i < 40; i++) {
@@ -282,14 +339,17 @@ export async function buildVillage(scene, night = false) {
   {
     let [tx, tz] = TREE;
     p(g.pole, "#73534d", tx, 1.2, tz, 0.55, 2.4, 0.55);
-    for (let k = 0; k < 6; k++) {
-      let f = k / 6,
-        r = 3.4 * (1 - f * 0.85),
-        y = 1.6 + f * 8.4;
-      p(g.cone, ["#275348", "#3d6542", "#547747"][k % 3], tx, y + 1, tz, r, 2.4, r);
-      p(g.cone, "#d1e8eb", tx, y + 1.45, tz, r * 0.78, 1.5, r * 0.78);
+    if (night) festivalTree(p, tx, tz);
+    else {
+      for (let k = 0; k < 6; k++) {
+        let f = k / 6,
+          r = 3.4 * (1 - f * 0.85),
+          y = 1.6 + f * 8.4;
+        p(g.cone, ["#184e43", "#296b55", "#508357"][k % 3], tx, y + 1, tz, r, 2.4, r);
+        p(g.cone, "#d1e8eb", tx, y + 1.45, tz, r * 0.78, 1.5, r * 0.78);
+      }
+      for (let k = 0; k < 18; k++) p(g.ball, ["#d94a4a", "#e8b84a", "#4f8fc9"][k % 3], tx + Math.sin(k * 2.2) * (3 - (k % 6) * 0.42), 2 + (k % 6) * 1.35, tz + Math.cos(k * 2.2) * (3 - (k % 6) * 0.42), 0.2);
     }
-    for (let k = 0; k < 18; k++) p(g.ball, ["#d94a4a", "#e8b84a", "#4f8fc9"][k % 3], tx + Math.sin(k * 2.2) * (3 - (k % 6) * 0.42), 2 + (k % 6) * 1.35, tz + Math.cos(k * 2.2) * (3 - (k % 6) * 0.42), 0.2);
     p(g.pole, "#9c94a8", tx, 11.6, tz, 0.08, 0.6, 0.08); // 별이 없는 꼭대기 받침
     obstacles.push([tx, tz, 3.4, 11]);
     taken.push([tx, tz, 3.4]);
@@ -360,7 +420,7 @@ export async function buildVillage(scene, night = false) {
   // ── C 시계탑 광장(북동): 시계탑, 작은 광장, 무대, 장식 아치 ──
   {
     let [cx, cz] = [29, -29];
-    p(g.disc, "#e4dccb", cx, 0.01, cz, 6.4, 0.016, 6.4);
+    p(g.disc, "#d7d6e8", cx, 0.01, cz, 6.4, 0.016, 6.4);
     p(g.box, "#c9b79c", cx, 1, cz, 3.6, 2, 3.6);
     p(g.box, "#e7d8bd", cx, 6, cz, 2.8, 8, 2.8);
     p(g.box, "#b08a62", cx, 10.4, cz, 3.2, 0.5, 3.2);
@@ -842,7 +902,7 @@ export async function buildVillage(scene, night = false) {
   }
   if (!night) noonSky(scene);
 
-  scene.add(mergeMesh(solid, material()), new T.Mesh(merge(far), material({ BACKDROP: 1 })));
+  scene.add(mergeMesh(solid, material({ VILLAGE_SQUARE: 1 })), new T.Mesh(merge(far), material({ BACKDROP: 1 })));
   if (glowing.length) scene.add(new T.Mesh(merge(glowing), material({ LIGHT: 1 })));
   return {
     obstacles,
