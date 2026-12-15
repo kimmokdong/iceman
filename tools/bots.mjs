@@ -8,7 +8,7 @@
 // --to 2 또는 3: 장 전환은 선생님 봇이 넘긴다. --to 4는 마을 귀환부터 축제까지 재생한다.
 // --to 5: 축제에서 가까운 친구에게 눈덩이를 던지고(0.6~1.4초마다) 감정을 가끔 쓴다. 선생님 봇이 5분을 정했다가 --hold초(기본 20) 뒤 「엔딩」.
 // --to 6: 「엔딩」 뒤 엔딩 컷신(PRD 16장)이 끝나 표지(phase ended)에 닿을 때까지 기다린다. 모두 같은 컷신 시각을 받았는지,
-//   단체사진 자리(서버가 명단 순서로 반원 3줄, 서로 겹치지 않음, ceremony.js photoSeat와 같은 자리)를 보고한다.
+//   단체사진 자리(서버가 명단 순서로 최대 세 줄, 서로 겹치지 않음, ceremony.js photoSeat와 같은 자리)를 보고한다.
 // --only N: N장만 잰다(1~3). 프롤로그와 앞 장은 건너뛴다. 장 길이를 맞출 때 쓴다: node tools/bots.mjs --per 24 --human --only 2 --secs 900
 // --spare N: 봇이 안 쓰는 명단 자리 N개(브라우저가 같은 방에 들어와 보기, 명단은 30명까지라 --per 29 --spare 1). 방 번호는 stderr에 쓴다.
 // 봇 0이 들은 칠하기·빼앗기·완성/되돌림 사건을 Node에서 다시 칠해 서버 격자와 해시를 비교한다.
@@ -22,7 +22,7 @@ import * as map3 from "../stage3map.js";
 import * as P from "../protocol.js";
 import { MOB, mobCap } from "../mobsim.js";
 import { BOSS_RULE, inZone, ORB, rainSpots } from "../bossfight.js";
-import { COUNT_MS, PHOTO, photoSeat, RING_RADIUS } from "../ceremony.js";
+import { COUNT_MS, countdownAt, photoRows, photoSeat, RING_RADIUS } from "../ceremony.js";
 import { CUTS } from "../cutscenes.js";
 
 const arg = (k, d) => {
@@ -487,12 +487,11 @@ async function runRoom(r) {
   if (ceremony && ch.nextAt) {
     const until = Date.now() + 75_000;
     while (phase !== "festival" && Date.now() < until) {
-      if (phase === "lighting" && !bots[0].countAt) json(teacher, { t: "countdown" });
       await sleep(500);
     }
     const stamps = bots.map((b) => b.countAt);
     ceremony.countAt = stamps[0];
-    ceremony.countSame = Number.isFinite(stamps[0]) && stamps.every((at) => at === stamps[0]);
+    ceremony.countSame = stamps[0] === countdownAt(ceremony.prepAt, Infinity) && stamps.every((at) => at === stamps[0]);
     ceremony.countClients = stamps.filter(Number.isFinite).length;
     ceremony.lightAt = bots[0].lightAt;
     ceremony.lightSame = bots.every((b) => b.lightAt === ceremony.countAt + COUNT_MS);
@@ -540,7 +539,7 @@ async function runRoom(r) {
     fest.ending = phase === "ending";
     fest.ok = fest.ending && fest.timeLeft > 290 && fest.thrown > 0 && fest.heard >= fest.thrown && fest.hits > 0 && fest.shields > 0 && fest.emotes > 0 && fest.emotesSeen > 0;
   }
-  // 엔딩(PRD 16장): 컷신이 끝나 표지(ended)에 닿기까지. 같은 시각, 단체사진 자리(반원 3줄, 겹치지 않음, 명단 순서)
+  // 엔딩(PRD 16장): 컷신이 끝나 표지(ended)에 닿기까지. 같은 시각, 단체사진 자리(최대 세 줄, 겹치지 않음, 명단 순서)
   async function ending() {
     const until = Date.now() + (CUTS.ending.dur + 20) * 1000;
     while (phase !== "ended" && Date.now() < until) await sleep(200);
@@ -549,7 +548,7 @@ async function runRoom(r) {
     end.secs = +((Date.now() - end.at) / 1000).toFixed(1);
     end.result = phase === "ended" ? "끝" : phase;
     end.seated = list.length;
-    end.rows = PHOTO.rows.map((r) => list.filter(({ x, z }) => Math.abs(Math.hypot(x, z) - r) < 0.02).length);
+    end.rows = photoRows(end.seated).map((r) => list.filter(({ z }) => Math.abs(z - r) < 0.02).length);
     end.minGap = Infinity;
     for (let a = 0; a < list.length; a++) for (let b = a + 1; b < list.length; b++) end.minGap = Math.min(end.minGap, Math.hypot(list[a].x - list[b].x, list[a].z - list[b].z));
     end.minGap = +end.minGap.toFixed(2);

@@ -24,7 +24,7 @@ import { cutPlayer } from "./cutplayer.js";
 import { CUTS, END } from "./cutscenes.js";
 import { chapterTransition, pages } from "./transition.js";
 import { buildNightVillage, nightWalk, plazaView, villageCeremony } from "./village-night.js";
-import { COUNT_MS, photoSeat, plazaSeat } from "./ceremony.js";
+import { COUNT_MS, countdownAt, photoSeat, plazaSeat } from "./ceremony.js";
 import { prologue } from "./prologue.js";
 import { endingScene, shrink } from "./ending.js";
 import { sound } from "./sound.js"; // 소리(M7)
@@ -225,7 +225,7 @@ export async function start({ online = null, watch = false } = {}) {
       if (theEnd) return;
       if (watch) nightLook = [uni.nightVillage.value, uni.shadow.value.clone(), uni.lamp.value.clone(), uni.pools.value];
       if (!room) {
-        // 혼자: 서버 대신 같은 규칙(명단 순서 반원 3줄)으로 자리를 잡는다
+        // 혼자: 서버 대신 같은 규칙(명단 순서 최대 세 줄)으로 자리를 잡는다
         const n = Number(!!player) + ceremony.others.length;
         if (player) {
           const seat = photoSeat(0, n);
@@ -238,6 +238,8 @@ export async function start({ online = null, watch = false } = {}) {
           m.rotation.y = s.yaw;
         });
       }
+      // 앞줄을 가리지 않도록 축제 때 길가에 선 주민들은 사진에서 뺀다.
+      for (const s of world.spirits) s.root.visible = false;
       endButton?.remove();
       theEnd = endingScene({ scene, camera, canvas: renderer.domElement, render: wash, figures, cls: () => nightState.cls ?? params.get("cls")?.slice(0, 20) ?? "우리 반", onSkip: room ? null : () => cut.skip() });
     }
@@ -249,6 +251,7 @@ export async function start({ online = null, watch = false } = {}) {
       uni.lamp.value.copy(nightLook[2]);
       uni.pools.value = nightLook[3];
       theEnd.dispose();
+      for (const s of world.spirits) s.root.visible = true;
     }
     function walkView() {
       controls.target.set(px, 1.05, pz);
@@ -307,7 +310,7 @@ export async function start({ online = null, watch = false } = {}) {
         }
         if (room) return;
         if (def === CUTS.return) syncNight({ phase: "lighting", cut: { id: "lightingPrep", at: now() + 250 } });
-        else if (def === CUTS.lightingPrep) syncNight({ cut: null }, true);
+        else if (def === CUTS.lightingPrep) syncNight({ cut: null, countAt: countdownAt(nightState.cut.at, now()) }, true);
         else syncNight({ phase: "festival", cut: null });
       },
     } : world.palace ? {
@@ -405,15 +408,6 @@ export async function start({ online = null, watch = false } = {}) {
         endButton.onclick = () => syncNight({ phase: "ending", cut: { id: "ending", at: now() + 500 } });
         game.hud.root.append(endButton);
       }
-      if (!room && !preview && !endTest) {
-        const button = document.createElement("button");
-        button.className = "soloLights";
-        button.textContent = "카운트다운 시작";
-        button.hidden = true;
-        button.onclick = startCountdown;
-        game.hud.root.append(button);
-        ceremony.button = button;
-      }
     } else if (room) {
       room.onCut = (m) => {
         if (!m) {
@@ -439,14 +433,10 @@ export async function start({ online = null, watch = false } = {}) {
     }
     else game.onClear(() => cut.play(`ch${id}end`, soloNow() + 500, soloNow));
     if (pro && !room) cut.play("prologue", soloNow() + 300, soloNow);
-    function startCountdown() {
-      if (!room && ceremony?.waiting()) syncNight({ countAt: now() + 500 });
-    }
     function nightFrame() {
       if (!room && !nightState.cut && nightState.phase === "lighting" && nightState.countAt != null && now() >= nightState.countAt + COUNT_MS)
         syncNight({ cut: { id: "lightUp", at: nightState.countAt + COUNT_MS } });
       ceremony.draw(now());
-      if (ceremony.button) ceremony.button.hidden = !ceremony.waiting();
       if (room) room.cheer = ceremony.cheer();
       if (theEnd && !cut.active() && (!watch || coverCamera)) theEnd.frame(CUTS.ending.dur); // 표지에서 멈춘 뒤에도 그린다
       if (endButton) endButton.hidden = nightState.phase !== "festival";
@@ -467,7 +457,7 @@ export async function start({ online = null, watch = false } = {}) {
       view: () => theEnd?.view(), cover: () => coverCamera, endingDispose: () => theEnd?.dispose() };
     game.quality(TIERS[quality.tier()]);
     settings(game.settings());
-    Object.assign(window.lab, { chId: id, paint: game, input, world, room, learn: ch.learn, cut, countdown: night && startCountdown, ending: () => theEnd && { ...theEnd.info(), t: cut.time(), view: theEnd.view() ? "desk" : "village" }, ceremony: night && (() => ({ ...nightState, now: now(), star: ceremony.star(), reach: uni.goldenReach.value })) });
+    Object.assign(window.lab, { chId: id, classPhoto: () => theEnd?.photo(), paint: game, input, world, room, learn: ch.learn, cut, ending: () => theEnd && { ...theEnd.info(), t: cut.time(), view: theEnd.view() ? "desk" : "village" }, ceremony: night && (() => ({ ...nightState, now: now(), star: ceremony.star(), reach: uni.goldenReach.value })) });
     last = performance.now();
     quality.reset();
   }

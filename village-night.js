@@ -1,6 +1,6 @@
 import * as T from "three";
 import { material, merge, part, shape, star, uni } from "./art.js";
-import { WAIT_CAMERA, clockText, countdown, plazaSeat } from "./ceremony.js";
+import { WAIT_CAMERA, PLACE_STAR, clockText, countdown, plazaSeat } from "./ceremony.js";
 import { friendDistance } from "./bossfight.js";
 import { figure } from "./crowd.js";
 import { paintFairy } from "./fairy.js";
@@ -14,7 +14,7 @@ import { snowEnd } from "./protocol.js";
 import { sound } from "./sound.js";
 import { L } from "./lines.js"; // 게임 속 글은 대사.md에서 읽는다
 
-const STAR_Y = 12, PLACE_STAR = 6, GLOW_SPEED = 8.5;
+const STAR_Y = 12, GLOW_SPEED = 8.5;
 const FULL_PAINT = uni.paint.value;
 const fairyPath = new T.CatmullRomCurve3([[11, 4.5, 9], [7.5, 6.6, 5.2], [4.5, 10.5, 2.6], [0, STAR_Y - .65, 0], [-1.5, 10.9, 1], [-3, 9, 1.1]].map((p) => new T.Vector3(...p)));
 
@@ -211,15 +211,13 @@ export function villageCeremony(scene, hud, preview) {
   clock.setAttribute("role", "timer");
   clock.hidden = true;
   hud.root.append(digits, clock);
-  let phase, cut, countAt, festivalEnd, waiting = false, cheer = false;
+  let phase, cut, countAt, festivalEnd, cheer = false;
   const path = (t, target) => fairyPath.getPoint(T.MathUtils.clamp(t / 10, 0, 1), target);
   return {
     sync(state, ribbon = false) {
       if (state.phase === "festival" && phase === "lighting") hud.ribbon(L("H-20", "축제가 시작돼요!"));
       ({ phase, cut, countAt, festivalEnd } = state);
-      const ready = phase === "lighting" && !cut && countAt == null;
-      if (ready && !waiting && ribbon) hud.ribbon(L("H-21", "점등식을 시작해요!"));
-      waiting = ready;
+      if (phase === "lighting" && !cut && ribbon) hud.ribbon(L("H-21", "점등식을 시작해요!"));
     },
     draw(now) {
       const t = cut ? Math.max(0, (now - cut.at) / 1000) : 0;
@@ -256,7 +254,6 @@ export function villageCeremony(scene, hud, preview) {
       clock.hidden = !left;
     },
     cheer: () => cheer,
-    waiting: () => waiting,
     others, // 혼자 놀기 시험 친구(엔딩 단체사진 자리로 옮긴다)
     star: () => topper.visible ? topper.position.toArray() : null,
   };

@@ -3,6 +3,7 @@
 import * as T from "three";
 import { figure } from "./crowd.js";
 import { material, uni } from "./art.js";
+import { photoSeat } from "./ceremony.js";
 import { pose } from "./motion.js";
 import { floorY } from "./world.js";
 import * as P from "./protocol.js";
@@ -59,6 +60,11 @@ export function onlineRoom({ net, welcome, scene, camera, game, hud, setPos, pla
       peers.set(p.id, { mesh, label, ice: welcome.chapter === 3 && iceFigure(mesh), look: p.look, x: 0, z: 0, yaw: 0, tx: 0, tz: 0, tyaw: 0, act: 0, seen: -1 });
     }
     for (let id of [...peers.keys()]) if (!keep.has(id)) drop(id);
+    // 촬영 중에는 접속이 끊긴 친구도 서버 명단의 자기 자리에 세운다.
+    if (night && (phase === "ending" || phase === "ended")) list.forEach((p, i) => {
+      const o = peers.get(p.id);
+      if (o) Object.assign(o, photoSeat(i, list.length), { seated: true });
+    });
   }
   function positions(list, instant = false) {
     for (let p of list) {
@@ -260,7 +266,7 @@ export function onlineRoom({ net, welcome, scene, camera, game, hud, setPos, pla
       let k = 1 - Math.exp(-dt * 12),
         count = watch ? 0 : 1; // 지금 접속한 학생만 센다
       for (let [id, o] of peers) {
-        let live = o.seen >= 0 && time - o.seen < 1.5; // 1.5초 넘게 소식이 없으면 숨긴다(끊김)
+        let live = o.seated || o.seen >= 0 && time - o.seen < 1.5; // 1.5초 넘게 소식이 없으면 숨긴다(끊김)
         o.mesh.visible = live && !api.hide;
         o.label.hidden = true;
         if (!live) continue;
@@ -269,6 +275,12 @@ export function onlineRoom({ net, welcome, scene, camera, game, hud, setPos, pla
           continue;
         }
         count++;
+        if (o.seated) {
+          o.mesh.position.set(o.x, 0, o.z);
+          o.mesh.rotation.set(0, o.yaw, 0);
+          o.mesh.scale.setScalar(.82);
+          continue;
+        }
         o.x += (o.tx - o.x) * k;
         o.z += (o.tz - o.z) * k;
         o.yaw += Math.atan2(Math.sin(o.tyaw - o.yaw), Math.cos(o.tyaw - o.yaw)) * k;

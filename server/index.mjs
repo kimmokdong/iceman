@@ -240,7 +240,6 @@ function onConnection(ws, req) {
       case "help":
       case "pause":
       case "stats":
-      case "countdown":
       case "festivalTime":
       case "ending":
         return me.teacher && me.room?.teacherMessage(m);

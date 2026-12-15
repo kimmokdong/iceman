@@ -88,7 +88,7 @@ export function minimap({ id, world, game, room, camera, player }) {
     c.drawImage(layer, 0, 0);
     // 물체: 안 칠한 것은 옅은 회색, 칠할수록 제 색(지붕·나무·소품)이 올라온다
     for (const i of order) {
-      const t = things[i], p = t.done ? 1 : Math.min(1, game.core.ratio(t) / 0.7); // 0.7이면 완성(paintcore DONE)
+      const t = things[i], p = t.done ? 1 : Math.min(1, game.core.completion(t));
       if (p < 1) mark(t, BARE, 0);
       if (p >= 0.04) (c.globalAlpha = p), mark(t, kindOf(t), p >= 1 ? 0.5 * dpr : 0), (c.globalAlpha = 1);
     }

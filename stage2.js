@@ -1,6 +1,7 @@
 import * as T from "three";
 import { part, merge, mergeMesh, material, shape as g, rng, uni } from "./art.js";
 import { paperPine, paperRidges } from "./popup.js";
+import { paintTargets } from "./paintcore.js";
 import { loadHomes } from "./assets.js";
 import { lantern, cookie, giftBox } from "./spirits.js";
 // 걸을 수 있는 곳·출발점·구역·방울 자리·맨홀은 서버도 쓰므로 stage2map.js에 있다.
@@ -367,7 +368,8 @@ export async function buildVillage(scene, night = false) {
     p(g.pole, "#b8b2c6", fx, 1.7, fz, 0.7, 0.16, 0.7);
     p(g.ball, "#a9d4ea", fx, 1.95, fz, 0.35, 0.3, 0.35);
     thing(fx, fz, 1.7, 2.3);
-    for (let a of [0.55, -0.55, Math.PI - 0.7, Math.PI + 0.7]) {
+    // 단체사진을 찍는 밤에는 트리 정면을 비워 둔다.
+    for (let a of [night ? 1.45 : .55, night ? -1.45 : -.55, Math.PI - .7, Math.PI + .7]) {
       let x = 9.4 * Math.sin(a),
         z = 9.4 * Math.cos(a);
       bench(x, z, a + Math.PI);
@@ -771,10 +773,8 @@ export async function buildVillage(scene, night = false) {
   };
 
   // 집터(길가 10m, 길에서 뒤 담까지 18m). 앞뜰에 우체통과 장식, 뒤뜰에 소나무. k로 집집마다 조금씩 다르게.
-  // 뒤뜰 소나무 한 줄. 뒷줄(담 앞)은 칠할 곳을 줄이려고 뺐다(2026-12-11, 371 → 약 300개).
-  const yardPines = (f, k, skip = false) => {
-    if (!skip) for (let s of [-1, 1]) pine(...f(s * 2.5, -6.3), 6.2 + ((k * 7 + s) % 5) * 0.45);
-  };
+  // 뒤뜰에 한 그루씩만 남겨 짧아진 골목에도 통로를 둔다.
+  const yardPine = (f, k) => pine(...f(k % 2 ? 2.5 : -2.5, -5.6), 6.2 + (k % 5) * .45);
   let homeNo = 0;
   const houseLot = (x, z, a, k) => {
     const f = frame(x, z, a);
@@ -787,9 +787,8 @@ export async function buildVillage(scene, night = false) {
     fence(...f(5, -1.5), ...f(5, 3.6));
     if (k % 4 === 2) {
       woodpile(...f(2.7, -5.4), a + LIE);
-      pine(...f(-2.5, -6.3), 6.8);
-      yardPines(f, k, true);
-    } else yardPines(f, k);
+      pine(...f(-2.5, -5.6), 6.8);
+    } else yardPine(f, k);
   };
   const shopLot = (x, z, a, k, wall, roof, kind) => {
     const f = frame(x, z, a);
@@ -798,7 +797,7 @@ export async function buildVillage(scene, night = false) {
     if (k % 2) giftPile(...f(3.5, 3.5));
     else bench(...f(3.4, 3.6), a + Math.PI);
     if (k % 2 === 0) lamp(...f(-5, 5.4));
-    yardPines(f, k);
+    yardPine(f, k);
   };
   // 구역마다 길가 여덟 터(옆길 넷, 앞길 넷)와 모퉁이 하나. LOTS의 글자: h 집, s 가게, 그 밖은 큰 건물
   const WALLS = ["#f1d9b5", "#cfe0ef", "#e7d8bd", "#f3d6d0", "#dfe8cf"],
@@ -808,8 +807,8 @@ export async function buildVillage(scene, night = false) {
     row.forEach((kind, k) => {
       const t = 9 + (k % 4) * 10,
         sideX = k < 4,
-        x = sideX ? sx * 49.8 : sx * t,
-        z = sideX ? sz * t : sz * 49.8,
+        x = sideX ? sx * 49.2 : sx * t,
+        z = sideX ? sz * t : sz * 49.2,
         a = sideX ? (-sx * Math.PI) / 2 : sz > 0 ? Math.PI : 0,
         n = i * 8 + k;
       if (kind === "h") houseLot(x, z, a, n);
@@ -824,7 +823,7 @@ export async function buildVillage(scene, night = false) {
     });
     // 모퉁이 쉼터
     const a = Math.atan2(-sx, -sz),
-      f = frame(sx * 48.6, sz * 48.6, a);
+      f = frame(sx * 45.9, sz * 45.9, a);
     if (i === 0) {
       // 장터 모퉁이: 우물, 손수레, 가판대 둘
       well(...f(0, 0), a);
@@ -922,8 +921,7 @@ export async function buildVillage(scene, night = false) {
       view: { pos: [0, 96, 99], target: [0, 0, 0] },
       min: [-80, -1, -80],
       cells: [320, 32, 320],
-      things,
-      backdrop,
+      ...(night ? { things, backdrop } : paintTargets(things, backdrop, spirits)),
       spot,
     },
   };

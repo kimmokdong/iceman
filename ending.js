@@ -24,7 +24,7 @@ const clamp = (u) => Math.max(0, Math.min(1, u)),
   PHOTO_W = 1280, // 단체사진(16:9)
   WATERCOLOR = "saturate(1.15) contrast(1.05) sepia(0.12)", // 장 전환 삽화(style.css #storyBook)와 같은 느낌
   DESK = { nightVillage: 0, shadow: "#b9a7c9", lamp: "#fff0d8", pools: 0 }, // 프롤로그 책상과 같은 빛
-  SHADE = [7.4, 6.9]; // 작은 그림자 정령: 앞줄 오른쪽 끝 바깥(사진 구석)
+  SHADE = [11.2, 9.5]; // 작은 그림자 정령: 앞줄 오른쪽 끝 바깥(사진 구석)
 
 // render(scene, camera): 화면에 그린다(수채 후처리). canvas: 렌더러 캔버스. figures(): 사진에 나올 눈사람 [{key, mesh, name}].
 // cls(): 학급명(선생님이 바꾸면 표지도 바뀐다). onSkip: 혼자 놀기 건너뛰기(방에서는 null)
@@ -150,6 +150,8 @@ export function endingScene({ scene, camera, canvas, render, figures, cls, onSki
     fairy.update(END.snap, fairyAt, true);
     shade.visible = true;
     photoCam.aspect = camera.aspect;
+    // 세로로 긴 화면을 16:9로 자를 때도 별과 맨 앞줄이 사진 안에 남게 한다.
+    photoCam.zoom = Math.min(1, camera.aspect * 9 / 16);
     photoCam.position.set(...PHOTO_CAMERA.pos);
     photoCam.lookAt(...PHOTO_CAMERA.look);
     photoCam.updateProjectionMatrix();
@@ -165,18 +167,19 @@ export function endingScene({ scene, camera, canvas, render, figures, cls, onSki
     x.font = "700 15px 'Malgun Gothic', sans-serif";
     x.textAlign = "center";
     x.textBaseline = "middle";
-    for (const f of figures()) {
-      if (!f.mesh.visible) continue;
+    const group = figures().filter((f) => f.mesh.visible);
+    c.dataset.people = String(group.length);
+    for (const f of group) {
       tmp.copy(f.mesh.position).setY(1.5).project(photoCam);
       const px = ((tmp.x + 1) / 2) * sw * s + (c.width - sw * s) / 2,
         py = ((1 - tmp.y) / 2) * sh * s + (c.height - sh * s) / 2 - 12,
-        w = x.measureText(f.name).width + 14;
+        w = Math.min(78, x.measureText(f.name).width + 14);
       x.fillStyle = "rgba(251, 246, 236, 0.85)";
       x.beginPath();
       x.roundRect(px - w / 2, py - 12, w, 24, 8);
       x.fill();
       x.fillStyle = "#3b3145";
-      x.fillText(f.name, px, py + 1);
+      x.fillText(f.name, px, py + 1, w - 12);
     }
     // 가장자리가 바랜 종이 사진처럼
     const v = x.createRadialGradient(c.width / 2, c.height / 2, c.height * 0.45, c.width / 2, c.height / 2, c.width * 0.62);
@@ -229,6 +232,11 @@ export function endingScene({ scene, camera, canvas, render, figures, cls, onSki
     // t: 엔딩 재생 위치(초). 끝(표지)에서는 dur로 계속 부른다.
     frame(t) {
       const deskOn = t >= END.snap;
+      const zoom = deskOn ? 1 : 1 - ramp(t, END.line, END.line + 3) * (1 - Math.min(1, camera.aspect * 9 / 16));
+      if (camera.zoom !== zoom) {
+        camera.zoom = zoom;
+        camera.updateProjectionMatrix();
+      }
       view = deskOn ? desk.scene : null;
       // 사진: 찰칵 순간에 찍는다. 늦게 들어온 화면은 다른 학생 자리를 받은 뒤(1.2초) 찍는다.
       if (!photo && t >= END.snap - 0.05 && (t < END.snap + 0.5 || performance.now() - born > 1200)) takePhoto();
@@ -261,6 +269,7 @@ export function endingScene({ scene, camera, canvas, render, figures, cls, onSki
     },
     view: () => view,
     wave: () => waving, // 시험용
+    photo: () => photo,
     info: () => ({ kinds, photo: !!photo, cls: shownCls }), // 시험용: 쪽마다 찍은 그림인지 대신 그림인지
     download,
     dispose() {

@@ -1,7 +1,7 @@
 // 2장 지도의 모양(Three.js 없음): 서버와 브라우저가 같이 쓴다. 걸을 수 있는 곳, 출발점, 구역, 방울 자리, 잉크 맨홀(PRD 11장).
-// 124m 네모 안에 광장, 십자 큰길, 안팎 순환로와 네 구역이 있다.
+// 114m 네모 안에 광장, 십자 큰길, 안팎 순환로와 네 구역이 있다.
 // 각도는 1장과 같이 x = r·sin(a), z = r·cos(a). 남쪽(+z)이 출발 쪽이다.
-export const HALF = 62, // 걸을 수 있는 네모의 반 너비
+export const HALF = 57, // 걸을 수 있는 네모의 반 너비
   PLAZA = 11, // 트리 광장 반지름
   ROAD = 5, // 십자 큰길 폭
   ALLEY = 21, // 네모 골목 가운데 선(|x| 또는 |z|)
@@ -16,7 +16,7 @@ export const HALF = 62, // 걸을 수 있는 네모의 반 너비
 export const ZONES = ["시장 쪽", "주택가 쪽", "시계탑 쪽", "연못 골목 쪽", "트리 광장"];
 export const QUAD = [[-1, 1], [-1, -1], [1, -1], [1, 1]]; // 구역마다 x, z 부호
 
-export const CORNER = 73; // 네모 모서리를 이 반지름으로 깎는다.
+export const CORNER = 70; // 네모 모서리를 이 반지름으로 깎는다.
 export const inside = (x, z) => Math.abs(x) < HALF && Math.abs(z) < HALF && Math.hypot(x, z) < CORNER;
 export function zoneAt(x, z) {
   if (Math.hypot(x, z) < PLAZA + 1) return 4;

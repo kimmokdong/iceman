@@ -1,5 +1,5 @@
 import { CUTS } from "./cutscenes.js";
-import { COUNT_MS } from "./ceremony.js";
+import { COUNT_MS, PLACE_STAR, STAR_WAIT_MS } from "./ceremony.js";
 
 const params = new URLSearchParams(location.search);
 const entries = [
@@ -37,7 +37,7 @@ const entryButtons = entries.map((entry, index) => {
   button.className = "cuts-gold";
   const duration = document.createElement("span");
   duration.className = "cuts-chip";
-  const seconds = CUTS[entry.id].dur + (entry.id === "lightUp" ? CUTS.lightingPrep.dur : 0);
+  const seconds = CUTS[entry.id].dur + (entry.id === "lightUp" ? PLACE_STAR + (STAR_WAIT_MS + COUNT_MS) / 1000 : 0);
   duration.textContent = `${seconds}초`;
   button.append(entry.title, duration);
   button.addEventListener("click", () => {
@@ -190,9 +190,7 @@ function startHooks(run, lab) {
     run.bossCleared = true;
   }
   if (entry.id !== "lightUp") return;
-  const night = lab.ceremony();
   if (lab.cut.id() === "return") lab.cut.skip();
-  if (night.phase === "lighting" && !night.cut && night.countAt == null) lab.countdown();
 }
 
 function follow(run) {
@@ -207,7 +205,7 @@ function follow(run) {
       const id = lab.cut.id();
       const time = lab.cut.time();
       const night = entry.id === "lightUp" ? lab.ceremony() : null;
-      const counting = night?.phase === "lighting" && night.countAt != null && !id && night.now >= night.countAt;
+      const counting = night?.phase === "lighting" && night.countAt != null && !id;
       const playing = (id === entry.id || (night && id === "lightingPrep")) && time >= 0;
       if (playing || counting) {
         clock.textContent = playing

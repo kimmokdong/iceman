@@ -9,7 +9,7 @@ import * as map3 from "../stage3map.js";
 import * as P from "../protocol.js";
 import { chapterFlow } from "../flow.js";
 import { CUTS } from "../cutscenes.js";
-import { COUNT_MS, photoSeat, plazaSeat } from "../ceremony.js";
+import { COUNT_MS, countdownAt, photoSeat, plazaSeat } from "../ceremony.js";
 import { mobSim, MOB } from "../mobsim.js";
 import { advanceBoss, beginBoss, BOSS_RULE, freezeInZone, friendDistance, ORB, orbDistance, purifyHit, rainEvent, sealHelp, thaw } from "../bossfight.js";
 
@@ -124,8 +124,10 @@ export class Room {
     }
     if (this.cut.id === "lightingPrep" || this.cut.id === "lightUp") {
       const phase = this.cut.id === "lightUp" ? "festival" : "lighting";
+      if (phase === "lighting") this.countAt = countdownAt(this.cut.at, Date.now());
       this.cut = null;
       this.setPhase(phase);
+      if (phase === "lighting") this.broadcast({ t: "countdown", at: this.countAt });
       this.sendTeacher(true);
       return;
     }
@@ -231,7 +233,7 @@ export class Room {
       chapter: this.n,
       paused: this.paused,
       cut: this.cut, // 선생님 화면이 내레이션 자막을 같은 시각으로 띄운다
-      // 엔딩: 단체사진(선생님 화면이 이 자리로 그려 PNG로 내려받는다. 서버에 저장하지 않음)
+      // 엔딩: 단체사진 명단과 교실 화면이 없을 때 쓸 자리. 사진 파일은 서버에 저장하지 않는다.
       photo: this.phase === "ending" || this.phase === "ended" ? this.seats.filter((s) => s.token).map((s) => ({ name: s.name, look: s.look, x: +s.x.toFixed(2), z: +s.z.toFixed(2) })) : null,
       countAt: this.countAt,
       festivalEnd: this.festivalEnd,
@@ -263,11 +265,6 @@ export class Room {
     else if (m.t === "help" && this.phase === "boss" && !this.boss.help) {
       this.boss.help = true;
       this.sendBoss();
-    }
-    else if (m.t === "countdown" && this.phase === "lighting" && !this.cut && this.countAt === null) {
-      this.countAt = Date.now() + 500;
-      this.broadcast({ t: "countdown", at: this.countAt });
-      this.sendTeacher(true);
     }
     // 축제 시간(PRD 19장): 5분·10분이면 끝 시각을 정해 방송하고, 「자유」면 지운다. 「엔딩」은 바로.
     else if (m.t === "festivalTime" && this.phase === "festival" && [0, 5, 10].includes(m.min)) {
@@ -789,7 +786,7 @@ export class Room {
     this.welcomeWatcher();
     this.sendTeacher(true);
   }
-  // 들어온 학생마다 명단 순서로 반원 3줄 자리(ceremony.js photoSeat). tell이면 바뀐 자리를 알린다(fix).
+  // 들어온 학생마다 명단 순서로 사진 자리(ceremony.js photoSeat). tell이면 바뀐 자리를 알린다(fix).
   seatPhoto(tell) {
     const list = this.seats.filter((s) => s.token);
     list.forEach((s, i) => {

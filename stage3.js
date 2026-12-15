@@ -1,6 +1,7 @@
 import * as T from "three";
 import { part, merge, mergeMesh, material, shape as g, rng, uni } from "./art.js";
 import { paperPine, paperRidges } from "./popup.js";
+import { paintTargets } from "./paintcore.js";
 import { castleGate } from "./landmarks.js";
 import { lantern, cookie, giftBox } from "./spirits.js";
 import { HALF, PLAZA, ZONES, QUAD, HOLES, SEALS, SPRINGS, BOSS, FACE, spawn, inside, spot, zoneAt } from "./stage3map.js";
@@ -241,7 +242,8 @@ export function buildPalace(scene) {
   };
 
   const courtMid = (HALF - 40) / 2, courtDepth = HALF + 40;
-  p(g.box, "#d8c8ba", 0, -.13, 0, 292, .24, 292);
+  // 눈 윗면을 조준 칸(0~0.5m) 안에 둔다. 음수면 포장 없는 땅에서 물감이 빈칸에 맞는다.
+  p(g.box, "#d8c8ba", 0, -.118, 0, 292, .24, 292);
   p(g.box, "#d9c8b3", 0, .002, courtMid, 9, .02, courtDepth);
   p(g.box, "#d9c8b3", 0, .004, 0, HALF * 2, .02, 8);
   p(g.disc, TRIM, 0, .012, 0, PLAZA, .024, PLAZA);
@@ -810,23 +812,19 @@ export function buildPalace(scene) {
 
   // 성벽 안쪽을 두른 전나무, 산책로를 따라 번갈아 선 사이프러스와 가로등
   for (let s of [-1, 1]) {
-    for (let k = 0; k < 18; k++) {
-      let z = -34.6 + k * 5.4;
-      if (Math.abs(z) > 4.6) fir(s * 57.4, z, 8 + ((k * 5 + (s > 0 ? 2 : 0)) % 4) * .5);
-    }
-    for (let k = 0; k < 8; k++) fir(s * (14.6 + k * 5.4), 57.4, 8.2 + ((k * 3 + (s > 0 ? 1 : 0)) % 4) * .5);
+    // 동·서·남쪽은 성벽 밖의 배경 나무만 남기고 안쪽 정원을 길에 붙인다.
     for (let x of [15.6, 21.2, 32.6, 38]) fir(s * x, -36.4, 8 + ((x | 0) % 3) * .6);
     for (let k = 0; k < 11; k++) (k % 2 ? post : cypress)(s * 44, 8 + k * 4.6);
     for (let k = 0; k < 7; k++) (k % 2 ? post : cypress)(s * 44, -8 - k * 4.6);
     for (let sz of [-1, 1]) for (let x of [47.6, 52.8]) cypress(s * x, sz * 5.7, 4.8);
     // 큰길을 지키는 호두까기 병정과 가로등, 남문 앞 초소와 마차
     const face = s > 0 ? -LIE : LIE, coat = (z) => COLORS[z < 0 ? (s < 0 ? 1 : 2) : s < 0 ? 0 : 3];
-    for (let z of [13.5, 28, 37.5, 46.5, 55.5, -13.5]) nutcracker(s * 6.1, z, face, coat(z));
+    for (let z of [13.5, 28, 37.5, 46.5, -13.5]) nutcracker(s * 6.1, z, face, coat(z));
     for (let z of [18.5, 33, 42, 51, -18.5]) post(s * 6.1, z);
     nutcracker(s * 12.4, -25, 0, coat(-1));
     for (let z of [-29, -32, -35]) nutcracker(s * 13.6, z, face, coat(-1)); // 왕궁 계단 양옆에 늘어선 병정
-    sentry(s * 7.4, 58.3, Math.PI);
-    carriage(s * 11.6, 53.6, face, coat(1));
+    sentry(s * 7.4, HALF - 3.5, Math.PI);
+    carriage(s * 11.6, 52.5, face, coat(1));
   }
 
   // 왕실 정원(남서): 장미 아치 길, 장미 화단과 작은 분수, 정자, 서쪽 띠에 유리 온실
@@ -854,7 +852,7 @@ export function buildPalace(scene) {
   p(g.disc, STONE, -51, .02, -20.5, 5.3, .03, 9.2);
   p(g.disc, "#b9dbe6", -51, .034, -20.5, 4.8, .03, 8.7);
   paving(TRIM, -51, -20.5, 5.3, 9.2);
-  for (let [x, z, a, s] of [[-51.6, -17, .6, 1], [-49.6, -21.5, 2.4, 1], [-52.6, -24.4, -1.2, .8], [-50.4, -26.4, -.7, .62], [-51.2, -13.8, 3.6, .9]]) swan(x, z, a, s);
+  for (let [x, z, a, s] of [[-51.6, -17, .6, 1], [-49.6, -21.5, 2.4, 1], [-52.6, -24.4, -1.2, .8], [-50.4, -26.4, -.7, .85], [-51.2, -13.8, 3.6, .9]]) swan(x, z, a, s);
   for (let [x, z] of [[-46.6, -15.4], [-55.4, -18.6], [-46.4, -25.6], [-55.2, -27.4], [-53.4, -11.6], [-48.8, -29.6]]) reeds(x, z);
   bench(-51, -9.4, Math.PI);
   gazebo(-51, -33.2, 0, ROOF);
@@ -983,7 +981,8 @@ export function buildPalace(scene) {
       goal: L("C3-목표", "네 구역의 봉인석을 깨워요!"),
       zones: ZONES, view: { pos: [0, 132, 82], target: [0, 0, 6] },
       min: [-74, -1, -60], cells: [296, 42, 264],
-      things, backdrop, spot,
+      ...paintTargets(things, backdrop, spirits),
+      spot,
     },
   };
 }

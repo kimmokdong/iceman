@@ -74,7 +74,7 @@ button.big.on { background: #8d7ea0; color: #fff; }
 #room:is([data-phase="cut"], [data-phase="return"], [data-phase="lighting"], [data-phase="ending"]) .cut { display: grid; }
 #room:not([data-phase="cut"]) .cutTitle, #room .narration:empty { display: none; }
 .sceneName { margin: 20px 0; text-align: center; font-size: 36px; font-weight: 800; }
-#room [name=countdown] { min-height: 72px; padding-inline: 32px; font-size: 24px; }
+#room [name=photo]:disabled { opacity: .7; cursor: wait; }
 #room:not([data-phase="festival"]) :is([name=festival], [name=ending]) { display: none; }
 .lightCount { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; pointer-events: none;
   font: 900 200px/1 Georgia, serif; color: #ffd27a; -webkit-text-stroke: 5px #fff4da; text-shadow: 0 5px 22px #583112; }

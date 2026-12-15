@@ -1,7 +1,7 @@
 // 선생님 화면(PRD 19장, UI·UX 설계 10장): 시작 메뉴(움직이는 배경) → 방 만들기(비밀번호) → 대기(QR·링크·방 번호, 들어온 닉네임, 내보내기, 입장 잠금, 시작) → 진행(진행률, 구역, 연결 끊김, 일시정지).
 // 1장 끝: 남은 곳 채우기·다음 장으로·컷신 건너뛰기, 장 전환 내레이션 자막(M3).
 // 축제: 시간 정하기(5분·10분·자유)와 「엔딩」. 엔딩: 건너뛰기(표지로), 단체사진 PNG 내려받기. 학급명은 언제든 바꾼다(표지에 나온다).
-// shortcut: 선생님 화면은 3D를 그리지 않는다. 단체사진은 서버가 정한 자리로 2D 그림을 그리고, 실제 3D 사진과 쪽 그림은 학생 화면 표지의 「사진 내려받기」로 받는다.
+// 교실 화면에서 이미 촬영한 캔버스를 같은 브라우저에서 받아 저장한다. 서버에 사진을 보내지 않는다.
 import { connect } from "./net.js";
 import qrcode from "qrcode-generator";
 import { CUTS, PHOTO_CAMERA } from "./cutscenes.js";
@@ -98,7 +98,10 @@ function show(m) {
   create.hidden = true;
   room.hidden = !m;
   document.body.classList.toggle("inRoom", !!m);
-  if (!m) return liveView(false);
+  if (!m) {
+    endedSince = null;
+    return liveView(false);
+  }
   joinLink(m.code);
   let online = m.online.filter(Boolean).length;
   room.dataset.phase = m.phase;
@@ -132,7 +135,6 @@ function show(m) {
   scene.textContent = sceneName ?? "";
   scene.hidden = !sceneName;
   room.querySelector(".cutTitle").textContent = (m.cut?.id === "prologue" ? "프롤로그예요." : "장 전환 중이에요.") + " 자막을 읽어 주세요.";
-  room.querySelector("[name=countdown]").hidden = m.phase !== "lighting" || !!m.cut || m.countAt != null;
   room.querySelector(".progress").hidden = room.querySelector(".zones").hidden = fighting || !!sceneName;
   boss.hidden = help.hidden = !fighting;
   if (fighting) {
@@ -147,6 +149,7 @@ function show(m) {
   room.querySelector("[name=pause]").textContent = m.paused ? "재개" : "일시정지";
   room.querySelector(".trial").hidden = m.phase !== "wait";
   liveView(m.phase !== "wait" && !m.trial);
+  updatePhotoButton();
 }
 // 학생 입장 링크와 QR: 같은 주소의 play.html?c=방번호
 let linkFor = "";
@@ -217,7 +220,6 @@ room.querySelector("[name=next]").addEventListener("click", () => {
   if (confirm("지금 장을 마치고 다음 장으로 갈까요?")) net.send({ t: "next" });
 });
 room.querySelector("[name=skip]").addEventListener("click", () => net.send({ t: "skip" }));
-room.querySelector("[name=countdown]").addEventListener("click", () => net.send({ t: "countdown" }));
 // 축제 시간(PRD 19장): 5분·10분·자유. 끝나거나 「엔딩」을 누르면 엔딩으로
 for (const b of room.querySelectorAll("[name=festival]")) b.addEventListener("click", () => net.send({ t: "festivalTime", min: +b.value }));
 room.querySelector("[name=ending]").addEventListener("click", () => {
@@ -228,9 +230,36 @@ const clsIn = room.querySelector("[name=clsName]"),
   saveCls = () => net.send({ t: "cls", v: clsIn.value });
 room.querySelector("[name=clsSave]").addEventListener("click", saveCls);
 clsIn.addEventListener("keydown", (e) => e.key === "Enter" && saveCls());
-room.querySelector("[name=photo]").addEventListener("click", () => state?.photo && downloadPhoto(state.photo, state.cls));
+const photoButton = room.querySelector("[name=photo]");
+// 표지에서 새로고침하면 교실 화면이 늦게 열린다. 사진을 기다린 뒤 대체 그림은 명시해서 제공한다.
+let endedSince = null;
+function updatePhotoButton() {
+  if (state?.phase !== "ended") endedSince = null;
+  else endedSince ??= performance.now();
+  if (!state?.photo) return;
+  const ready = !!classPhoto();
+  const waiting = !ready && (endedSince === null || performance.now() - endedSince < 8000);
+  const label = ready ? "사진 내려받기" : waiting ? "촬영 준비 중" : "그림으로 내려받기";
+  if (photoButton.disabled !== waiting) photoButton.disabled = waiting;
+  if (photoButton.textContent !== label) photoButton.textContent = label;
+}
+function classPhoto() {
+  try {
+    const source = state.trial ? trialTab : stage.contentWindow;
+    const shot = source?.lab?.classPhoto?.();
+    return Number(shot?.dataset.people) === state.photo.length ? shot : null;
+  } catch {
+    return null; // 시험 탭을 닫거나 다른 주소로 이동한 경우
+  }
+}
+photoButton.addEventListener("click", () => {
+  if (!state?.photo) return;
+  const shot = classPhoto();
+  if (shot || state.phase === "ended") downloadPhoto(state.photo, state.cls, shot);
+});
 // 장 전환 내레이션(PRD 13장): 학생 화면과 같은 서버 시각으로 자막을 띄워 선생님이 읽어 준다
 setInterval(() => {
+  if (state?.photo && photoButton.textContent !== "사진 내려받기") updatePhotoButton();
   const now = net.serverNow(), digits = room.querySelector(".lightCount");
   const text = state?.phase === "lighting" && !state.cut ? countdown(state.countAt, now) : "";
   if (digits.textContent !== text) digits.textContent = text;
@@ -246,9 +275,37 @@ room.querySelector("[name=close]").addEventListener("click", () => {
   if (confirm("정말 방을 닫을까요? 학생들이 모두 나가고 명단이 지워져요.")) net.send({ t: "close" });
 });
 
-// 단체사진(PRD 16장, 19장): 서버가 정한 반원 3줄 자리를 사진 카메라(cutscenes.js)에서 본 그대로 2D로 그려 PNG로 내려받는다(서버에 저장하지 않음).
-function downloadPhoto(list, cls) {
-  const W = 1600, H = 900, c = Object.assign(document.createElement("canvas"), { width: W, height: H }), x = c.getContext("2d");
+// 제목과 학급명은 사진 바깥에 놓아 별과 앞줄을 가리지 않는다.
+function downloadPhoto(list, cls, shot) {
+  const W = 1600, H = 900, header = 90, footer = 74;
+  const c = Object.assign(document.createElement("canvas"), { width: W, height: header + H + footer }), x = c.getContext("2d");
+  x.fillStyle = "#fff8ec";
+  x.fillRect(0, 0, W, c.height);
+  x.textAlign = "center";
+  x.textBaseline = "middle";
+  x.fillStyle = "#244b43";
+  x.font = "800 44px 'Malgun Gothic', sans-serif";
+  x.fillText("우리가 되찾은 크리스마스", W / 2, header / 2);
+  x.fillStyle = "#743845";
+  x.font = "700 31px 'Malgun Gothic', sans-serif";
+  x.fillText(`이야기를 완성한 사람들 · ${cls}`, W / 2, header + H + footer / 2, W - 60);
+  x.save();
+  x.translate(0, header);
+  x.beginPath();
+  x.rect(0, 0, W, H);
+  x.clip();
+  if (shot) x.drawImage(shot, 0, 0, W, H);
+  else drawPhotoFallback(x, W, H, list);
+  x.restore();
+  c.toBlob((blob) => {
+    const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(blob), download: `${cls} 단체사진.png` });
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }, "image/png");
+}
+
+// 교실 화면을 열지 못했거나 촬영 뒤 명단이 바뀐 경우에도 전원이 나오도록 그린다.
+function drawPhotoFallback(x, W, H, list) {
   const C = PHOTO_CAMERA.pos, L = PHOTO_CAMERA.look, sub = (a, b) => a.map((v, i) => v - b[i]), dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2],
     unit = (a) => a.map((v) => v / Math.hypot(...a)),
     f = unit(sub(L, C)), r = unit([-f[2], 0, f[0]]), u = [r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]],
@@ -278,9 +335,15 @@ function downloadPhoto(list, cls) {
     x.fillStyle = ["#2f5a46", "#3a6a4c", "#467a52", "#548a5a"][k];
     x.beginPath();
     x.moveTo(base[0] - w, y0);
-    x.lineTo(base[0] + w, y0);
+    x.quadraticCurveTo(base[0], y0 + 30, base[0] + w, y0);
     x.lineTo(base[0], y1);
     x.fill();
+    for (let i = -4; i <= 4; i++) {
+      x.fillStyle = ["#fff0aa", "#ffac93", "#fcdf70"][(i + 4 + k) % 3];
+      x.beginPath();
+      x.arc(base[0] + i * w * .2, y0 - 5 - i * i * .9, 5, 0, Math.PI * 2);
+      x.fill();
+    }
   }
   x.fillStyle = "#ffd27a";
   x.font = `${Math.round(half * 0.4)}px serif`;
@@ -309,25 +372,12 @@ function downloadPhoto(list, cls) {
     x.fillStyle = "#463a44";
     for (const e of [-1, 1]) x.fillRect(sx + e * head * 0.35 - 2, sy - body * 2 - head, 4, 5);
     x.font = "700 15px 'Malgun Gothic', sans-serif";
-    const w = x.measureText(p.name).width + 12, ny = sy - body * 2 - head * 2.7;
+    const w = Math.min(92, x.measureText(p.name).width + 12), ny = sy - body * 2 - head * 2.7;
     x.fillStyle = "rgba(251, 246, 236, 0.9)";
     x.fillRect(sx - w / 2, ny - 11, w, 22);
     x.fillStyle = "#3b3145";
-    x.fillText(p.name, sx, ny + 1); // 이름은 글자로만 그린다
+    x.fillText(p.name, sx, ny + 1, w - 12); // 이름은 글자로만 그린다
   }
-  x.fillStyle = "#fff8ec";
-  x.font = "800 52px 'Malgun Gothic', sans-serif";
-  x.fillText("우리가 되찾은 크리스마스", W / 2, 60);
-  x.fillStyle = "rgba(255,248,236,.85)";
-  x.fillRect(0, H - 92, W, 92); // 아래 줄 눈사람과 겹치지 않게 띠를 깐다
-  x.fillStyle = "#3b3145";
-  x.font = "700 32px 'Malgun Gothic', sans-serif";
-  x.fillText(`이야기를 완성한 사람들: ${cls}`, W / 2, H - 44);
-  c.toBlob((blob) => {
-    const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(blob), download: `${cls} 단체사진.png` });
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-  }, "image/png");
 }
 
 // 움직이는 배경: 마을 삽화가 천천히 흐르고(CSS) 눈이 내린다. 방에 들어가면 어둡게만 깔고 눈은 멈춘다(교실 PC 부담).

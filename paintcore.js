@@ -1,5 +1,5 @@
 // 칠하기 공유 모듈(시스템 설계 3장). Three.js와 DOM을 쓰지 않아 브라우저와 Node(서버)가 같이 쓴다.
-// 되찾은 정도 격자(value), 표면 격자(occ), 표면을 따라 번지기(다익스트라), 물체 완성 70%·되돌림 45%,
+// 되찾은 정도 격자(value), 표면 격자(occ), 표면을 따라 번지기(다익스트라), 물체별 자동 완성·되돌림 45%,
 // 색 빼앗기(drain), 배경 3겹 채움, 큰 채움 나눠 계산을 맡는다.
 // 결정성(설계 3-3): 번짐 계산 안에서는 정수 hash, Math.floor, Math.sqrt(정확히 반올림됨)와 사칙연산만 쓴다.
 export const CELL = 0.5,
@@ -7,6 +7,31 @@ export const CELL = 0.5,
   UNDONE = 0.45, // 색을 빼앗겨 이 아래로 떨어지면 미완성으로 돌아간다. 사이 간격은 깜빡임 방지
   BRUSH = { reach: 1.7, spread: 0.9 }, // 한 발: 표면을 따라 번지는 최대 거리(평균 약 1.5m), 번지는 시간(초)
   TIERS = [0.3, 0.6, 0.9]; // 가까운 배경이 한 겹씩 물드는 진행(PRD 8-1)
+
+// 2·3장 네 구역에서 약 20%를 자동으로 물드는 배경으로 돌린다. 중앙 광장과 정령은 그대로 둔다.
+// 크기가 비슷한 물체 약 다섯 개마다 가장 바깥쪽 하나를 골라, 개수와 칠할 표면을 함께 줄인다.
+export function paintTargets(things, backdrop, spirits) {
+  const size = ([, , r, h]) => r * (r + h);
+  const edge = ([x, z]) => Math.max(Math.abs(x), Math.abs(z));
+  const auto = new Set();
+  for (let zone = 0; zone < 4; zone++) {
+    const group = things.filter((t) => t[4] === zone);
+    const candidates = group.filter(([x, z]) => !spirits.some((s) => s.x === x && s.z === z));
+    candidates.sort((a, b) => size(a) - size(b));
+    const count = Math.min(candidates.length, Math.round(group.length * .2));
+    const boundary = (i) => Math.round(i * candidates.length / count);
+    for (let i = 0; i < count; i++) {
+      const batch = candidates.slice(boundary(i), boundary(i + 1));
+      auto.add(batch.reduce((a, b) => edge(b) > edge(a) ? b : a));
+    }
+  }
+  // 봉인석이 켜지기 전인 30%와 60%에 나눠 채운다. 직접 칠하는 것도 가능하다.
+  const tiers = backdrop.map((tier) => tier.slice());
+  let i = 0;
+  for (const [x, z, r, h] of auto) tiers[i++ % 2].push([x, z, r, h, true]);
+  // 구운 파일에도 완성 기준을 실어 방 서버와 혼자 놀기가 같은 규칙을 쓴다.
+  return { things: things.filter((t) => !auto.has(t)).map((t) => [...t, .6]), backdrop: tiers };
+}
 
 // 소인원 버프: 12명보다 적으면 한 발의 넓이가 "12 ÷ 인원"배(최대 3배)가 되게 번지는 거리를 늘린다.
 // 장을 시작할 때 인원으로 서버가 정해 welcome으로 알린다(서버·학생 화면·봇이 같은 값으로 칠해야 같은 그림이 된다).
@@ -40,8 +65,8 @@ const now = typeof performance !== "undefined" ? () => performance.now() : () =>
  * @param min [x, y, z] 격자 최소 좌표, cells [NX, NY, NZ]
  * @param occ 표면 칸 표시 Uint8Array(칸 수)
  * @param floorY (x, z) → 바닥 높이. 물체 표면에서 발밑 바닥을 뺄 때 쓴다
- * @param things [[x, z, 반지름, 높이, 구역?], ...] 진행에 드는 칠할 물체(원기둥)
- * @param backdrop [[[x, z, r, h], ...], ...] 가까운 배경 3겹
+ * @param things [[x, z, 반지름, 높이, 구역?, 완성 비율?], ...] 진행에 드는 칠할 물체(원기둥)
+ * @param backdrop [[[x, z, r, h, 분리된 조각도 채우기?], ...], ...] 가까운 배경 3겹
  * @param zones 구역 이름 목록(물체의 다섯째 값이 구역 번호), 또는 구역 경계 z(내림차순, 마지막은 -Infinity)
  */
 export function paintCore({ min, cells, occ, floorY = () => 0, things: list = [], backdrop: tiers = [], zones = [-Infinity] }) {
@@ -264,25 +289,29 @@ export function paintCore({ min, cells, occ, floorY = () => 0, things: list = []
   if (!st || st.list !== list || st.tiers !== tiers) statics.set(occ, (st = { list, tiers, things: null, backdrop: null, flood: [], ready: [], surf: null }));
   const zoneOf = (z) => zones.findIndex((b) => z >= b);
   st.things ??= list
-    .map(([x, z, r, h, zone]) => {
+    .map(([x, z, r, h, zone, doneAt = DONE]) => {
       let cells = surface(x, z, r, h);
       // 완성 판정은 표면 칸 중 48개만 골라 본다.
       let samples = cells.filter((_, q) => hash(q, cells.length, 3, 9) < 48 / cells.length);
-      return { x, z, r, h, zone: Number.isInteger(zone) ? zone : zoneOf(z), cells, own: new Set(cells), samples }; // 구역: 다섯째 값, 없으면 z 경계로
+      // 2·3장의 높은 건물과 나무는 지붕이나 꼭대기를 겨누지 않아도 완성할 수 있다.
+      const lower = doneAt < DONE && h > 4 ? samples.filter((n) => centre(n)[1] <= 4) : [];
+      return { x, z, r, h, zone: Number.isInteger(zone) ? zone : zoneOf(z), cells, own: new Set(cells), samples, doneAt, lower };
     })
     .filter((t) => t.samples.length >= 4); // 표면이 거의 없는 것(빛나는 단색 장식 등)은 진행도에서 뺀다
   const things = st.things.map((t, index) => ({ ...t, index, done: false, fills: 0 }));
   // 가까운 배경: 진행도에 들지 않는다. 씨앗을 고정해 시작하자마자 대기열 뒤에서 미리 조금씩 계산해 둔다.
   st.backdrop ??= tiers.map((group, i) => {
     let cells = [],
+      pieces = [],
       starts = [],
       seed = 9001 + i;
     for (let c of group) {
       let own = surface(...c);
+      if (c[4]) pieces.push(...own);
       if (own.length) starts.push(own[own.length >> 1]); // 나무마다 한 곳씩은 번지기 시작한다
       for (let n of own) cells.push(n);
     }
-    return { list: group, cells, own: new Set(cells), sources: [...starts, ...cells.filter((_, q) => hash(q, seed, 1, 2) < 0.015)], seed };
+    return { list: group, cells, pieces, own: new Set(cells), sources: [...starts, ...cells.filter((_, q) => hash(q, seed, 1, 2) < 0.015)], seed };
   });
   const backdrop = st.backdrop.map((s, i) => {
     const b = { list: s.list, cells: s.cells, own: s.own, done: false, ready: st.ready[i] ?? null };
@@ -292,7 +321,8 @@ export function paintCore({ min, cells, occ, floorY = () => 0, things: list = []
       jobs.push({
         job: { run: (ms) => !!st.ready[i] || job.run(ms) },
         then: () => {
-          b.ready = st.ready[i] ??= { cells: job.cells, dist: job.dist, reach: job.reach };
+          const result = { cells: job.cells, dist: job.dist, reach: job.reach };
+          b.ready = st.ready[i] ??= s.pieces.length ? withRest(result, s.pieces) : result;
           st.flood[i] = null; // 계산이 끝난 작업은 처음 연 방의 자료를 붙잡지 않게 놓는다
           if (b.fade) fillBackdrop(b, ...b.fade);
         },
@@ -311,11 +341,14 @@ export function paintCore({ min, cells, occ, floorY = () => 0, things: list = []
     grow(b.ready, 3.5, age, true, null, lo);
   }
 
-  const ratio = (t) => {
+  const coverage = (samples) => {
     let sum = 0;
-    for (let v of t.samples) sum += value[v];
-    return sum / t.samples.length / 255;
+    for (const n of samples) sum += value[n];
+    return sum / samples.length / 255;
   };
+  const ratio = (t) => coverage(t.samples);
+  // 전체 60% 또는 아래 4m의 80%. 하단 표본이 너무 적으면 전체만 본다.
+  const completion = (t) => Math.max(ratio(t) / t.doneAt, t.lower.length >= 4 ? coverage(t.lower) / .8 : 0);
   const doneCount = () => things.reduce((s, t) => s + t.done, 0);
   const hold = new Set(); // 완성 판정을 미루는 물체 번호(1장 큰 나무: 마무리 때까지, flow.js)
   // 완성: 이미 칠한 곳에서 남은 곳으로 번져 나간다. 미리 계산 중인 배경보다 앞에 넣는다.
@@ -395,7 +428,8 @@ export function paintCore({ min, cells, occ, floorY = () => 0, things: list = []
     occ,
     dirty,
     things,
-    ratio, // 물체 하나의 칠한 정도 0~1(미니맵)
+    ratio, // 전체 표면의 실제 칠한 정도 0~1
+    completion, // 미니맵도 자동 완성과 같은 기준
     backdrop,
     zones,
     cell,
@@ -469,12 +503,11 @@ export function paintCore({ min, cells, occ, floorY = () => 0, things: list = []
     judge(count = Infinity) {
       let events = [];
       for (let c = 0; c < Math.min(count, things.length); c++) {
-        let t = things[checkAt++ % things.length],
-          r = ratio(t);
-        if (!t.done && r >= DONE && !hold.has(t.index)) {
+        const t = things[checkAt++ % things.length];
+        if (!t.done && !hold.has(t.index) && completion(t) >= 1) {
           fill(t);
           events.push({ type: "done", thing: t });
-        } else if (t.done && t.drained && r < UNDONE) {
+        } else if (t.done && t.drained && ratio(t) < UNDONE) {
           t.done = false;
           t.drained = false;
           events.push({ type: "undone", thing: t });

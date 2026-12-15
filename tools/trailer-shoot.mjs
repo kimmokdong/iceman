@@ -216,7 +216,7 @@ const SHOTS = {
     });
     await sleep(3000);
     rec.mark("count");
-    r.say("countdown");
+    // 별을 올린 뒤 서버가 자동으로 카운트다운을 진행한다.
     await cutIs(page, "lightUp", 30000).catch(() => console.log("lightUp 컷신이 오지 않았어요"));
     rec.mark("lightUp");
     await page.waitForFunction("lab.cut.time() === null || lab.cut.time() > 15", null, { timeout: 40000 });

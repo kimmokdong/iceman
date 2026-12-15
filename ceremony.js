@@ -1,6 +1,8 @@
 // 서버·학생·선생님이 같이 쓰는 점등식 자리와 시각.
 export const RING_RADIUS = 10.7;
-export const COUNT_MS = 5000;
+// 별을 꽂는 프레임부터 10초를 센다. 준비 연출을 일찍 넘기면 그때 별이 놓인다.
+export const PLACE_STAR = 6, STAR_WAIT_MS = 10000, COUNT_MS = 10000;
+export const countdownAt = (prepAt, now) => Math.min(prepAt + PLACE_STAR * 1000, now) + STAR_WAIT_MS;
 export const WAIT_CAMERA = { pos: [14, 17, 27], look: [0, 5.6, 0] };
 
 export function plazaSeat(i, count) {
@@ -9,18 +11,19 @@ export function plazaSeat(i, count) {
   return { x, z, yaw: Math.atan2(-x, -z), pitch: 0, act: 0 };
 }
 
-// 엔딩 단체사진(PRD 16장 2): 트리 앞(+z, 사진 카메라 쪽) 반원 3줄. i는 명단 순서(들어온 학생 중 몇 번째), count는 들어온 학생 수.
-// 안쪽(뒷줄)부터 왼쪽→오른쪽으로 채운다. 줄 길이는 반지름에 비례(바깥 줄이 더 길다), 옆 사람 사이는 PHOTO.gap.
-export const PHOTO = { rows: [5.4, 6.8, 8.2], gap: 1.3, eye: 22 }; // eye: 모두가 바라보는 사진 카메라 z
+// 단체사진은 10명씩 최대 세 줄. 가까운 줄의 간격을 좁혀 사진 속 이름표 간격을 맞춘다.
+export const PHOTO = { eye: 26, gap: 1.97 };
+export const photoRows = (count) => count <= 10 ? [7.85] : count <= 20 ? [6.45, 10.15] : [4.2, 7.85, 10.9];
 export function photoSeat(i, count) {
-  const rows = PHOTO.rows.slice(count <= 4 ? 2 : count <= 10 ? 1 : 0),
-    sum = rows.reduce((a, r) => a + r, 0),
-    sizes = rows.map((r) => Math.floor((count * r) / sum));
-  for (let k = rows.length - 1; sizes.reduce((a, n) => a + n, 0) < count; k = (k + rows.length - 1) % rows.length) sizes[k]++; // 남는 자리는 앞줄부터
+  const depths = photoRows(count), rows = depths.length;
+  const n = Math.floor(count / rows), extra = count % rows;
   let row = 0;
-  while (i >= sizes[row]) i -= sizes[row++];
-  const r = rows[row], a = (i - (sizes[row] - 1) / 2) * (PHOTO.gap / r),
-    x = r * Math.sin(a), z = r * Math.cos(a);
+  while (row < rows - 1 && i >= n + Number(row < extra)) {
+    i -= n + Number(row < extra);
+    row++;
+  }
+  const size = n + Number(row < extra), z = depths[row];
+  const x = (i - (size - 1) / 2) * PHOTO.gap * (PHOTO.eye - z) / 18;
   return { x, z, yaw: Math.atan2(-x, PHOTO.eye - z), pitch: 0, act: 0 };
 }
 

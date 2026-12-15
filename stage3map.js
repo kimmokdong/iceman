@@ -1,5 +1,5 @@
 // 왕궁 지도(PRD 12장). 서버와 브라우저가 같이 쓴다. 남쪽(+z)이 출발 쪽이다.
-export const HALF = 62,
+export const HALF = 58,
   PLAZA = 11,
   FACE = Math.PI,
   spawn = [0, 17],

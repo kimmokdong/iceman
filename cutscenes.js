@@ -2,7 +2,7 @@
 // 트랙: camera {at, pos, look}(키 사이는 부드러운 곡선), subs {at, text, secs}(두 줄 이하), events {at, name, ...}.
 // 자막·책장 카드의 id는 대사.md의 번호다. 여기 적힌 글은 기본 문구이고, 브라우저에서는 lines.js가 대사.md의 글로 덮어쓴다.
 // 소리 트랙은 선생님 화면만 재생하므로(PRD 2장) 소리가 생기면 여기에 sounds를 더한다.
-import { WAIT_CAMERA } from "./ceremony.js";
+import { WAIT_CAMERA, PHOTO } from "./ceremony.js";
 
 // 프롤로그 박자(초): 카메라 키와 prologue.js 연출이 같이 쓴다. 장면은 책상 → 별빛 왕국(2장 마을, 낮·모두 칠함) → 1장 숲.
 export const BEAT = {
@@ -25,7 +25,7 @@ export const DEMO = { hero: [-4.2, 4.8], drop: [-5.7, 4.25], tree: [-8.6, 3.2] }
 // 엔딩 박자(초): 카메라 키와 ending.js 연출이 같이 쓴다. 장면은 밤 마을 트리 앞 → (찰칵) → 책상 위 동화책.
 export const END = {
   call: 2.5, // 요정이 트리 앞에서 부른다
-  line: 9, // 반원 3줄로 선 반 전체가 보인다(이름 표시, 손 흔들기)
+  line: 9, // 최대 세 줄로 선 반 전체가 보인다(이름 표시, 손 흔들기)
   snap: 15.5, // 찰칵: 화면이 멈추고 수채 삽화가 된다
   back: 17, // 카메라가 멀어지며 책상 위 동화책 마지막 쪽이었음이 드러난다
   rewind: 22.5, // 앞 쪽으로 돌아간다(마지막 쪽 → 첫 쪽, 약 1.7초)
@@ -35,7 +35,7 @@ export const END = {
   dur: 56,
 };
 // 단체사진 카메라(찰칵 순간). 늦게 들어와 찰칵을 못 본 화면도 이 자리에서 사진을 찍는다.
-export const PHOTO_CAMERA = { pos: [0, 6.4, 19], look: [0, 2.9, 0] };
+export const PHOTO_CAMERA = { pos: [0, 14, PHOTO.eye], look: [0, 3, 0] };
 // 책상 위 마지막 쪽 사진 칸(가운데·높이 m): 찰칵 다음 카메라가 이 칸을 화면 가득 본다(ending.js 쪽 그림과 같은 값)
 export const PAGE_PIC = { x: 0.01, y: 1.0055, z: -0.323, h: 0.624 };
 const near = PAGE_PIC.h / 2 / Math.tan((44 / 2) * (Math.PI / 180)); // 세로 시야 44°(art.js settings.fov)
@@ -261,7 +261,7 @@ export const CUTS = {
     ],
     events: [{ at: 14, name: "snapPage", page: 3 }], // 엔딩 동화책의 점등식 쪽(제때 본 화면만 찍는다)
   },
-  // 엔딩 「우리가 완성한 동화책」(PRD 16장 1~7): 요정이 부름 → 반원 3줄 단체사진 → 찰칵 → 삽화 → 책상 위 마지막 쪽 → 쪽 넘김 → 내레이션 → 표지.
+  // 엔딩 「우리가 완성한 동화책」(PRD 16장 1~7): 요정이 부름 → 단체사진 → 찰칵 → 삽화 → 책상 위 마지막 쪽 → 쪽 넘김 → 내레이션 → 표지.
   // 연출은 ending.js(재생 위치 t의 함수). 끝나면 서버는 phase "ended"로 표지에서 멈춘다.
   ending: {
     dur: END.dur,

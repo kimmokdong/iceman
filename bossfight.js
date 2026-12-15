@@ -8,12 +8,12 @@ import { PLAZA } from "./stage3map.js";
 // 잉크 방패병(몬스터 1종)이 보스 둘레를 지키는 동안은 보스를 맞혀도 정화되지 않는다. 다 잡으면 잠시 뒤 다시 나온다.
 // 무지개 무한 물감·색 구슬·함께 쏘기·풀린 뒤 무적·몸 가리기·봉인석 습격은 뺐다.
 export const BOSS_RULE = {
-  perPlayer: 40, minPlayers: 4, help: 2, frozenMs: 2000, friendRadius: .8,
+  perPlayer: 80, minPlayers: 4, help: 2, frozenMs: 2000, friendRadius: .8,
   // 켜진 봉인석(그 구역 80% 이상)이 sealMs마다 정화량의 sealShare씩 돕는다. 넷이 2분 내내 켜져 있으면 약 3할
   sealMs: 3000, sealShare: .002, shield: 3.75,
   rage: .5, // 정화가 이만큼이면 2페이즈
   first: 4000, // 보스가 내려온 뒤 첫 패턴까지
-  gap: [6000, 4000], // 패턴이 끝나고 다음 패턴까지(1페이즈, 2페이즈)
+  gap: [4000, 2500], // 패턴이 끝나고 다음 패턴까지(1페이즈, 2페이즈)
   warn: { drop: 2000, wave: 2000, safe: 3000 }, // 바닥 예고 시간(이 시간이 지나면 떨어진다)
   dropRadius: 3, waveRadius: 6.5, safeRadius: 2.6, safeEvery: 30000,
   rainRadius: 3, // 잉크 낙하가 바닥·물체 색을 빼앗는 반지름(dropRadius와 같다)
